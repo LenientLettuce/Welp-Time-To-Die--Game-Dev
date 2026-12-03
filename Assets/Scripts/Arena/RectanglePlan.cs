@@ -85,7 +85,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     var enemyMove = RectangleCombat.Spec(enemy, enemy.Move);
                     if (!enemy.IsAlive || enemyMove.Damage <= 0 || enemyMove.Startup <= enemy.Elapsed) continue;
                     string attacker = multipleEnemies ? enemy.Name : "the enemy";
-                    plan.Summary = $"{RectangleCombat.Spec(live.Player, move).Name} ends before {attacker} strikes."
+                    plan.Summary = $"{RectangleCombat.Spec(live.Player, move).Name} ends before {attacker} strikes.";
                     break;
                 }
             }

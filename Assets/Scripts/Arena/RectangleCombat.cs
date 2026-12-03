@@ -239,7 +239,7 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 if (!IsGoblinMoveAvailable(fighter, move)) return false;
             }
-            else if (move >= CombatMove.ShieldBash) return false;
+            else if (move >= CombatMove.ShieldBash && move <= CombatMove.UnarmedPunch) return false;
             if ((move == CombatMove.MagicHit || move == CombatMove.Charm || move == CombatMove.FlyUp) &&
                 (!fighter.IsPlayer || fighter.Class != FighterClass.Wizard)) return false;
             if (IsGolemRangedMove(move) && (!fighter.IsGolem || fighter.IsPlayer ||

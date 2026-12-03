@@ -71,6 +71,8 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.Preview.onClick.AddListener(TogglePreview);
             hud.Reset.onClick.AddListener(Restart);
             hud.Rematch.onClick.AddListener(Restart);
+            hud.Barbarian.onClick.AddListener(() => SelectClass(FighterClass.Barbarian));
+            hud.Wizard.onClick.AddListener(() => SelectClass(FighterClass.Wizard));
             hud.Pause.onClick.AddListener(TogglePlaybackPause);
             hud.StepFrame.onClick.AddListener(StepFrame);
             hud.AimLeft.onClick.AddListener(() => Aim(-1));
@@ -138,10 +140,27 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void Restart() => Restart("reset");
 
+        public void SelectClass(FighterClass character)
+        {
+            if (!runtimeHud || playing || playerClass == character) return;
+            if (character != FighterClass.Barbarian && character != FighterClass.Wizard) return;
+            playerClass = character;
+            Restart("character_changed");
+        }
+
         private void OnMapGenerated()
         {
             if (runtimeHud) Restart("map_changed");
             else RefreshEditorHud();
+        }
+
+        private void RefreshEditorHud()
+        {
+            if (hud == null) return;
+            world = CreateStartingWorld(false);
+            selected = CombatMove.Punch;
+            plan = null;
+            Render();
         }
 
         private void Restart(string reason)
@@ -151,7 +170,7 @@ namespace WelpTimeToDie.RectanglePrototype
             paused = false;
             world = CreateStartingWorld(true);
             stage.ResetRig();
-            selected = CombatMove.Punch;
+            selected = world.Player.IsWizardPlayer ? CombatMove.MagicHit : CombatMove.Punch;
             direction = 1;
             movementAims[CombatMove.Dash] = Vector2.right * DefaultMovementPower;
             movementAims[CombatMove.DashKick] = Vector2.right * DefaultMovementPower;
@@ -394,8 +413,17 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.ShowFighters(world.Fighters, EnemyIntent);
             RenderResult();
             bool choosing = Choosing;
+            hud.Barbarian.interactable = hud.Wizard.interactable = runtimeHud && !playing;
+            ArenaHud.Selected(hud.Barbarian, world.Player.Class == FighterClass.Barbarian);
+            ArenaHud.Selected(hud.Wizard, world.Player.IsWizardPlayer);
             foreach (var pair in hud.Moves)
             {
+                bool wizardMove = pair.Key == CombatMove.Special || pair.Key == CombatMove.MagicHit ||
+                    pair.Key == CombatMove.Charm || pair.Key == CombatMove.FlyUp;
+                bool meleeMove = pair.Key == CombatMove.Punch || pair.Key == CombatMove.Uppercut ||
+                    pair.Key == CombatMove.Kick || pair.Key == CombatMove.DashKick ||
+                    pair.Key == CombatMove.Sweep || pair.Key == CombatMove.Heavy;
+                pair.Value.gameObject.SetActive(wizardMove ? world.Player.IsWizardPlayer : !meleeMove || !world.Player.IsWizardPlayer);
                 var move = RectangleCombat.Spec(world.Player, pair.Key);
                 int recharge = world.Player.Cooldowns[(int)pair.Key];
                 int duration = pair.Key == CombatMove.Block ? (int)hud.BlockDuration.value : Mathf.Max(1, move.Duration);

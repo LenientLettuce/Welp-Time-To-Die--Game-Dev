@@ -23,6 +23,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public readonly Slider BlockDuration;
         public readonly MovementAimDial Dial;
         public readonly Button AimLeft, AimRight, Go, Reset, Rematch, Recommendation, Preview, Generate, Randomize, Recenter, Pause, StepFrame;
+        public readonly Button Barbarian, Wizard;
         public readonly Dictionary<CombatMove, Button> Moves = new Dictionary<CombatMove, Button>();
 
         private readonly TMP_FontAsset font;
@@ -58,7 +59,8 @@ namespace WelpTimeToDie.RectanglePrototype
             Footer = PanelAt("Bottom HUD", Root, new Vector2(0.045f, 0), new Vector2(0.955f, 0),
                 new Vector2(16, 12), new Vector2(-16, 144));
             BuildMoves(Strip(Footer, "Attacks", 93, 31), CombatMove.Punch, CombatMove.Uppercut, CombatMove.Kick,
-                CombatMove.DashKick, CombatMove.Sweep, CombatMove.Heavy);
+                CombatMove.DashKick, CombatMove.Sweep, CombatMove.Heavy,
+                CombatMove.Special, CombatMove.MagicHit, CombatMove.Charm, CombatMove.FlyUp);
             BuildMoves(Strip(Footer, "Movement and defense", 59, 31), CombatMove.Move, CombatMove.Dash, CombatMove.Jump,
                 CombatMove.Backstep, CombatMove.Block, CombatMove.Wait);
             var actions = Strip(Footer, "Actions", 25, 29);
@@ -70,6 +72,8 @@ namespace WelpTimeToDie.RectanglePrototype
             Go = MakeButton(actions, "Execute move >", Cyan, 155);
             var options = Strip(Footer, "Options", 2, 20);
             var mapButton = MakeButton(options, "Map & advanced controls", width: 235);
+            Barbarian = MakeButton(options, "Play Barbarian", width: 145);
+            Wizard = MakeButton(options, "Play Wizard", width: 130);
             Advanced = PanelAt("Advanced controls", Root, new Vector2(0.045f, 0), new Vector2(0.955f, 0),
                 new Vector2(16, 151), new Vector2(-16, 277));
             MapInfo = MakeText(At("Map information", Advanced, Vector2.zero, Vector2.right,
@@ -350,7 +354,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
             public void Show(RectangleFighter fighter, string status)
             {
-                name.text = fighter.IsPlayer ? "PLAYER" : fighter.Name;
+                name.text = fighter.IsPlayer ? fighter.Class.ToString().ToUpperInvariant() : fighter.Name;
                 health.text = $"{fighter.Health:0.##}/{fighter.MaxHealth} HP";
                 fill.anchorMax = new Vector2(Mathf.Clamp01(fighter.Health / Mathf.Max(1, fighter.MaxHealth)), 1);
                 if (intent != null) intent.text = status;
