@@ -25,12 +25,13 @@ namespace WelpTimeToDie.RectanglePrototype
     public sealed class RectangleProjectile
     {
         public float X, Y, VelocityX, VelocityY;
+        internal float WeaponRangeLeft;
         public int Owner;
         public MoveSpec Spec;
         public RectangleProjectile Copy() => (RectangleProjectile)MemberwiseClone();
     }
 
-    public sealed class RectangleCombat
+    public sealed partial class RectangleCombat
     {
         public const int FramesPerSecond = 24, PreviewFrames = 24;
         public const int DefaultBlockFrames = 8, MaxBlockFrames = PreviewFrames;
@@ -68,7 +69,14 @@ namespace WelpTimeToDie.RectanglePrototype
         public bool Lost => !Player.IsAlive;
         public bool Won
         {
-            get { for (int i = 1; i < Fighters.Count; i++) if (Fighters[i].IsAlive) return false; return true; }
+            get
+            {
+                if (HasFinishPoint && (Lost || Player.X < FinishX - 0.05f ||
+                    Player.Y > FinishGroundY + 2 || Player.Y + Player.BodyHeight < FinishGroundY)) return false;
+                for (int i = 1; i < Fighters.Count; i++)
+                    if (Fighters[i].IsAlive && (!HasFinishPoint || Fighters[i].IsGolem)) return false;
+                return true;
+            }
         }
         public bool Finished => Lost || Won;
         public bool SpikesActive => HazardsEnabled && Frame % 48 >= 8 && Frame % 48 < 24;
@@ -134,7 +142,10 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 Frame = Frame, LastEvent = LastEvent, HazardsEnabled = HazardsEnabled,
                 TacticalEnemies = TacticalEnemies, Terrain = Terrain?.Copy(), LastPlayerBlockFrame = LastPlayerBlockFrame,
-                playerHitsThisFrame = playerHitsThisFrame, RockSpikeRaisedThisFrame = RockSpikeRaisedThisFrame
+                playerHitsThisFrame = playerHitsThisFrame, RockSpikeRaisedThisFrame = RockSpikeRaisedThisFrame,
+                HasFinishPoint = HasFinishPoint, goblinTunnel = goblinTunnel, shieldFollowTarget = shieldFollowTarget,
+                shieldFollowTargets = shieldFollowTargets?.Count > 0
+                    ? new Queue<(int DueFrame, float X)>(shieldFollowTargets) : null
             };
             foreach (var fighter in Fighters) copy.Fighters.Add(fighter.Copy());
             foreach (var projectile in Projectiles) copy.Projectiles.Add(projectile.Copy());
@@ -143,6 +154,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public static MoveSpec Spec(RectangleFighter fighter, CombatMove move)
         {
+            if (fighter.Goblin != GoblinRole.None) return GoblinSpec(fighter, move);
             var spec = UnadjustedSpec(fighter, move);
             if (!fighter.IsGolem && spec.Damage > 0)
             {
@@ -216,6 +228,11 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (Finished || index < 0 || index >= Fighters.Count || move <= CombatMove.None || (int)move >= Enum.GetValues(typeof(CombatMove)).Length) return false;
             var fighter = Fighters[index];
+            if (fighter.Goblin != GoblinRole.None)
+            {
+                if (!IsGoblinMoveAvailable(fighter, move)) return false;
+            }
+            else if (move >= CombatMove.ShieldBash) return false;
             if (IsGolemRangedMove(move) && (!fighter.IsGolem || fighter.IsPlayer ||
                 (move == CombatMove.RaiseRock && !Player.IsGrounded))) return false;
             bool needsGround = (move == CombatMove.Jump && !fighter.IsPlayer) ||
@@ -234,6 +251,7 @@ namespace WelpTimeToDie.RectanglePrototype
             else
                 SetAim(fighter, aimX, aimY);
             fighter.Move = move; fighter.Elapsed = 0; fighter.HitTargets = 0;
+            fighter.GoblinMoveTarget = null;
             fighter.Power = Clamp(power, MinMovementPower, 1);
             if (fighter.IsPlayer && move == CombatMove.Block)
                 fighter.BlockFrames = Math.Clamp(blockFrames, 1, MaxBlockFrames);
@@ -259,16 +277,13 @@ namespace WelpTimeToDie.RectanglePrototype
         public void PlanEnemies()
         {
             if (Finished) return;
-            if (Fighters.Count == 3 && Fighters[1].IsGolem && Fighters[2].IsGolem &&
-                Fighters[1].IsAlive && Fighters[2].IsAlive)
-            {
-                PlanGolemPair();
-                return;
-            }
+            bool golemPair = Fighters.Count >= 3 && Fighters[1].IsGolem && Fighters[2].IsGolem &&
+                Fighters[1].IsAlive && Fighters[2].IsAlive;
+            if (golemPair) PlanGolemPair();
             for (int i = 1; i < Fighters.Count; i++)
             {
                 var enemy = Fighters[i];
-                if (!enemy.IsReady) continue;
+                if (!enemy.IsReady || enemy.Goblin != GoblinRole.None || (golemPair && i <= 2)) continue;
                 float dx = Player.X - enemy.X;
                 if (TacticalEnemies)
                 {
@@ -289,6 +304,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     move = CombatMove.Jump;
                 Start(i, move, dx, 0);
             }
+            PlanGoblins();
         }
 
         private void PlanGolemPair()
@@ -421,11 +437,13 @@ namespace WelpTimeToDie.RectanglePrototype
             PlanEnemies();
             Frame++;
             bool boundary = false;
+            bool playerCompletedMove = false;
             var hits = new List<Hit>();
             var stunnedThisFrame = new HashSet<RectangleFighter>();
             foreach (var fighter in Fighters)
             {
                 if (!fighter.IsAlive) continue;
+                fighter.GoblinTravelSpeed = 0;
                 for (int c = 0; c < fighter.Cooldowns.Length; c++) if (fighter.Cooldowns[c] > 0) fighter.Cooldowns[c]--;
                 if (fighter.HurtFlash > 0) fighter.HurtFlash--;
                 if (fighter.HazardCooldown > 0) fighter.HazardCooldown--;
@@ -448,6 +466,16 @@ namespace WelpTimeToDie.RectanglePrototype
                     if (fighter.IsAlive) AdvanceMotion(fighter, stunnedThisFrame.Contains(fighter));
                 }
                 SeparateBodies(previousX);
+                for (int i = 1; i < Fighters.Count; i++)
+                {
+                    var fighter = Fighters[i];
+                    if (fighter.Goblin == GoblinRole.None || !fighter.IsAlive || !fighter.IsGrounded ||
+                        stunnedThisFrame.Contains(fighter)) continue;
+                    float travel = fighter.X - previousX[i];
+                    fighter.GoblinTravelSpeed += travel * FramesPerSecond;
+                    fighter.GoblinStridePhase = Mathf.Repeat(fighter.GoblinStridePhase +
+                        Mathf.Min(Mathf.Abs(travel) * 4, 0.46f), 2 * Mathf.PI);
+                }
                 StepProjectiles(MotionStep, hits);
             }
            for (int i = 0; i < Fighters.Count; i++)
@@ -463,13 +491,24 @@ namespace WelpTimeToDie.RectanglePrototype
                 else if (spec.Projectile)
                 {
                     float speed = attacker.Class == FighterClass.Rogue ? 26 : 18;
-                    Projectiles.Add(new RectangleProjectile { Owner = i, X = attacker.X + attacker.AimX * 0.7f, Y = attacker.Y + 0.9f + attacker.AimY * 0.7f,
-                        VelocityX = attacker.AimX * speed, VelocityY = attacker.AimY * speed, Spec = spec });
+                    Vector2 origin = CorePosition(attacker);
+                    bool throwingWeapon = attacker.Move == CombatMove.ThrowWeapon;
+                    if (throwingWeapon)
+                    {
+                        attacker.WeaponReturnsAt = Frame + WeaponReturnFrames;
+                        speed = 22;
+                    }
+                    else origin = new Vector2(attacker.X + attacker.AimX * 0.7f,
+                        attacker.Y + 0.9f + attacker.AimY * 0.7f);
+                    Projectiles.Add(new RectangleProjectile { Owner = i, X = origin.x, Y = origin.y,
+                        VelocityX = attacker.AimX * speed, VelocityY = attacker.AimY * speed, Spec = spec,
+                        WeaponRangeLeft = throwingWeapon ? spec.Reach : 0 });
                     LastEvent = $"{attacker.Name} released {spec.Name}. Travel time still matters.";
                 }
                 else for (int t = 0; t < Fighters.Count; t++)
                     if (Opponents(i, t) && Fighters[t].IsAlive && (attacker.HitTargets & (1 << t)) == 0 &&
                         (attacker.Move != CombatMove.Sweep || Fighters[t].IsGrounded) && MeleeOverlaps(attacker, Fighters[t], spec.Reach) &&
+                        !HasShieldCover(attacker, Fighters[t]) &&
                         (Terrain == null || Terrain.ClearStrike(attacker, Fighters[t])))
                     {
                         attacker.HitTargets |= 1 << t;
@@ -488,11 +527,14 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (!fighter.IsAlive) { fighter.Move = CombatMove.None; boundary = true; continue; }
                 if (fighter.Move != CombatMove.None && fighter.Elapsed >= Spec(fighter, fighter.Move).Duration)
                 {
+                    if (fighter.IsPlayer) playerCompletedMove = true;
                     EndMove(fighter);
                     boundary = true;
                 }
             }
-            return boundary || Finished;
+            bool spawned = TrySpawnGoblins();
+            if (playerCompletedMove) RecordShieldFollow();
+            return spawned || boundary || Finished;
         }
 
         internal static Vector2 CorePosition(RectangleFighter fighter) =>
@@ -563,21 +605,29 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (lunge > 0) SetForwardSpeed(fighter, fighter.Facing, lunge);
             }
 
-            float speedMultiplier = fighter.IsGolem ? GolemSpeedMultiplier : 1f;
+            float speedMultiplier = MovementMultiplier(fighter);
             switch (fighter.Move)
             {
                 case CombatMove.Move:
-                    if (fighter.VelocityX * fighter.Facing < 0) fighter.VelocityX = 0;
+                    if (fighter.Goblin == GoblinRole.None && fighter.VelocityX * fighter.Facing < 0) fighter.VelocityX = 0;
                     break;
                 case CombatMove.Jump:
-                    fighter.VelocityY = JumpSpeed * speedMultiplier;
-                    SetForwardSpeed(fighter, fighter.Facing, JumpDrift * speedMultiplier);
+                    if (fighter.Goblin == GoblinRole.Axe)
+                    {
+                        fighter.VelocityY = 17;
+                        fighter.VelocityX = 0;
+                    }
+                    else
+                    {
+                        fighter.VelocityY = JumpSpeed * speedMultiplier;
+                        SetForwardSpeed(fighter, fighter.Facing, JumpDrift * speedMultiplier);
+                    }
                     break;
                 case CombatMove.Dash:
                     SetForwardSpeed(fighter, fighter.Facing, DashSpeed * fighter.Power * speedMultiplier);
                     break;
                 case CombatMove.Backstep:
-                    fighter.VelocityX = -fighter.Facing * 16f * speedMultiplier;
+                    if (fighter.Goblin == GoblinRole.None) fighter.VelocityX = -fighter.Facing * 16f * speedMultiplier;
                     break;
                 case CombatMove.DashKick:
                     SetForwardSpeed(fighter, fighter.Facing, DashKickSpeed * speedMultiplier);
@@ -591,15 +641,25 @@ namespace WelpTimeToDie.RectanglePrototype
             var spec = Spec(fighter, fighter.Move);
             bool advancingAttack = fighter.IsGolem && fighter.Move != CombatMove.DashKick &&
                 !IsGolemRangedMove(fighter.Move) && spec.Damage > 0 && !spec.Projectile && fighter.Elapsed <= spec.Startup;
-            bool stepping = !stunned && (fighter.Move == CombatMove.Move || advancingAttack);
+            // Give the axe goblin time to clear its ally's body before moving forward.
+            bool vaulting = fighter.Goblin == GoblinRole.Axe && fighter.Move == CombatMove.Jump && fighter.Elapsed >= 4;
+            bool goblinBackstep = fighter.Goblin != GoblinRole.None && fighter.Move == CombatMove.Backstep;
+            bool stepping = !stunned && (fighter.Move == CombatMove.Move || advancingAttack || vaulting || goblinBackstep);
             bool rushingStrike = fighter.Move == CombatMove.DashKick || (fighter.IsPlayer && fighter.Move == CombatMove.Heavy);
-            bool dashing = !stunned && (fighter.Move == CombatMove.Dash || fighter.Move == CombatMove.Backstep ||
+            bool dashing = !stunned && (fighter.Move == CombatMove.Dash || (fighter.Move == CombatMove.Backstep && !goblinBackstep) ||
                 (rushingStrike && fighter.Elapsed <= spec.Startup));
             if (stepping)
             {
-                float speedMultiplier = fighter.IsGolem ? GolemSpeedMultiplier : 1f;
+                float speedMultiplier = MovementMultiplier(fighter);
                 float target = fighter.Facing * StepSpeed * speedMultiplier;
                 float change = (grounded ? GroundAcceleration : AirAcceleration) * MotionStep * speedMultiplier;
+                if (fighter.GoblinMoveTarget.HasValue)
+                {
+                    float distance = fighter.GoblinMoveTarget.Value - fighter.X;
+                    float topSpeed = StepSpeed * speedMultiplier * (goblinBackstep ? 0.55f : 1f);
+                    target = Clamp(distance * 9f, -topSpeed, topSpeed);
+                    change *= 0.55f;
+                }
                 fighter.VelocityX += Clamp(target - fighter.VelocityX, -change, change);
             }
             else if (!dashing)
@@ -619,7 +679,7 @@ namespace WelpTimeToDie.RectanglePrototype
             float y = fighter.Y + fighter.VelocityY * MotionStep;
             if (Terrain != null)
             {
-                Terrain.Move(fighter, x - fighter.X, y - fighter.Y, stepping || dashing);
+                MoveOnTerrain(fighter, x - fighter.X, y - fighter.Y, stepping || dashing);
                 return;
             }
 
@@ -632,6 +692,12 @@ namespace WelpTimeToDie.RectanglePrototype
         private static void SetForwardSpeed(RectangleFighter fighter, float direction, float speed)
         {
             fighter.VelocityX = direction * Math.Max(speed, fighter.VelocityX * direction);
+        }
+
+        private void MoveOnTerrain(RectangleFighter fighter, float dx, float dy, bool allowStep)
+        {
+            if (fighter.IsAlive && Terrain.Move(fighter, dx, dy, allowStep))
+                LastEvent = $"{fighter.Name} fell onto pit spikes.";
         }
 
         private void SeparateBodies(float[] previousX)
@@ -658,11 +724,11 @@ namespace WelpTimeToDie.RectanglePrototype
                         if (Terrain == null) { left.X -= leftShift; right.X += rightShift; }
                         else
                         {
-                            Terrain.Move(left, -leftShift, 0, false); Terrain.Move(right, rightShift, 0, false);
+                            MoveOnTerrain(left, -leftShift, 0, false); MoveOnTerrain(right, rightShift, 0, false);
                             float remaining = spacing - (right.X - left.X);
-                            if (remaining > 0.001f) Terrain.Move(right, remaining, 0, false);
+                            if (remaining > 0.001f) MoveOnTerrain(right, remaining, 0, false);
                             remaining = spacing - (right.X - left.X);
-                            if (remaining > 0.001f) Terrain.Move(left, -remaining, 0, false);
+                            if (remaining > 0.001f) MoveOnTerrain(left, -remaining, 0, false);
                         }
                         if (left.VelocityX > right.VelocityX)
                         {
@@ -688,22 +754,34 @@ namespace WelpTimeToDie.RectanglePrototype
             for (int p = Projectiles.Count - 1; p >= 0; p--)
             {
                 var shot = Projectiles[p];
-                float x0 = shot.X, y0 = shot.Y;
-                shot.X += shot.VelocityX * dt; shot.Y += shot.VelocityY * dt;
-                bool remove = shot.X < 0 || shot.X > Width || shot.Y < Ground || shot.Y > Height;
+                var start = new Vector2(shot.X, shot.Y);
+                var delta = new Vector2(shot.VelocityX, shot.VelocityY) * dt;
+                bool weapon = shot.WeaponRangeLeft > 0;
+                if (weapon)
+                {
+                    float distance = Mathf.Min(shot.WeaponRangeLeft, delta.magnitude);
+                    delta = delta.normalized * distance;
+                    shot.WeaponRangeLeft -= distance;
+                }
+                var end = start + delta;
+                var clipped = weapon && Terrain != null ? Terrain.ClipBeam(start, end) : end;
+                shot.X = end.x; shot.Y = end.y;
+                var terrain = weapon ? Terrain : null;
+                bool remove = shot.X < (terrain?.MinX ?? 0) || shot.X > (terrain?.MaxX ?? Width) ||
+                    shot.Y < (terrain?.MinY ?? Ground) || shot.Y > (terrain?.MaxY ?? Height);
                 for (int t = 0; t < Fighters.Count && !remove; t++)
                 {
                     var target = Fighters[t];
                     if (!target.IsAlive || !Opponents(shot.Owner, t)) continue;
                     float halfWidth = target.HalfWidth + 0.2f;
-                    if (SegmentHitsBox(x0, y0, shot.X, shot.Y, target.X - halfWidth, target.Y - 0.2f,
+                    if (clipped != start && SegmentHitsBox(start.x, start.y, clipped.x, clipped.y, target.X - halfWidth, target.Y - 0.2f,
                         target.X + halfWidth, target.Y + target.BodyHeight + 0.2f))
                     {
                         hits.Add(new Hit { Attacker = shot.Owner, Target = t, Spec = shot.Spec, Direction = shot.VelocityX < 0 ? -1 : 1 });
                         remove = true;
                     }
                 }
-                if (remove) Projectiles.RemoveAt(p);
+                if (remove || clipped != end || (weapon && shot.WeaponRangeLeft <= 0)) Projectiles.RemoveAt(p);
             }
         }
 
@@ -726,8 +804,13 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             var attacker = Fighters[hit.Attacker]; var target = Fighters[hit.Target];
             if (!target.IsAlive) return;
-            bool blocking = target.Move == CombatMove.Block && target.Stun == 0 && (attacker.X - target.X) * target.Facing >= 0;
-            float damage = blocking ? hit.Spec.Damage * 0.25f : hit.Spec.Damage;
+            bool shield = target.Goblin == GoblinRole.Shield;
+            bool front = hit.Direction * target.Facing < 0;
+            bool blocking = shield ? front
+                : target.Move == CombatMove.Block && target.Stun == 0 &&
+                    (hit.Spec.Projectile ? front : (attacker.X - target.X) * target.Facing >= 0);
+            float damage = hit.Spec.Damage * (blocking ? 0.25f : shield ? 1.5f : 1f);
+            if (attacker.Goblin != GoblinRole.None || target.Goblin != GoblinRole.None) damage = RoundCombatValue(damage);
             float healthBefore = target.Health;
             target.Health = Math.Max(0, target.Health - damage); target.HurtFlash = 4;
             if (target.IsPlayer && target.Health < healthBefore)
@@ -774,6 +857,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.Cooldowns[(int)CombatMove.Block] = BlockRecharge(fighter.BlockFrames);
             fighter.Move = CombatMove.None;
             fighter.Elapsed = 0;
+            fighter.GoblinMoveTarget = null;
         }
 
         public static float Clamp(float value, float low, float high) => Math.Max(low, Math.Min(high, value));

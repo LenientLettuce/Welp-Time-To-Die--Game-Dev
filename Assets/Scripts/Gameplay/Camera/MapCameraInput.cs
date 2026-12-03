@@ -1,13 +1,13 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.UIElements;
+using System;
 
 namespace WelpTimeToDie.Cameras
 {
     [RequireComponent(typeof(MapCameraController), typeof(Camera))]
     public sealed class MapCameraInput : MonoBehaviour
     {
-        [SerializeField] private UIDocument hud;
+        public Func<Vector2, bool> IsPointerOverHud { private get; set; }
         private MapCameraController controller;
         private Camera mapCamera;
         private Vector2 lastPointerPosition;
@@ -49,14 +49,7 @@ namespace WelpTimeToDie.Cameras
                 controller.ZoomBy(scroll / 120f, pointer);
         }
 
-        private bool IsOverHud(Vector2 pointer)
-        {
-            var root = hud != null ? hud.rootVisualElement : null;
-            if (root?.panel == null) return false;
-            var point = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(pointer.x, Screen.height - pointer.y));
-            var picked = root.panel.Pick(point);
-            return picked != null && picked != root;
-        }
+        private bool IsOverHud(Vector2 pointer) => IsPointerOverHud?.Invoke(pointer) == true;
 
         private void OnApplicationFocus(bool focused)
         {

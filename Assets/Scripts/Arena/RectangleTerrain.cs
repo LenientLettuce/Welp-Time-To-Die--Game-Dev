@@ -33,6 +33,71 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public RectangleTerrain Copy() => new RectangleTerrain(map, State.Copy(), origin, cellSize, revealDistance);
 
+        internal int LongestTunnel()
+        {
+            int result = -1;
+            float longest = 0;
+            for (int i = 0; i < State.Features.Count; i++)
+            {
+                var feature = State.Features[i];
+                float length = Mathf.Abs(feature.Exit.x - feature.Entrance.x);
+                if (feature.Kind != TerrainFeatureKind.Tunnel || length <= longest) continue;
+                longest = length;
+                result = i;
+            }
+            return result;
+        }
+
+        internal float TunnelMidpoint(int index)
+        {
+            var feature = State.Features[index];
+            return origin.x + (feature.Entrance.x + feature.Exit.x) * 0.5f * cellSize.x;
+        }
+
+        internal bool CanReveal(int index, RectangleFighter player)
+        {
+            if (!State.IsOpen(index)) return false;
+            var tunnel = State.Features[index];
+            var center = RectangleCombat.CorePosition(player) - origin;
+            center = new Vector2(center.x / cellSize.x, center.y / cellSize.y);
+            float radius = Mathf.Max(0, revealDistance);
+            return (center - tunnel.EntranceRevealPoint).sqrMagnitude <= radius * radius ||
+                (center - tunnel.ExitRevealPoint).sqrMagnitude <= radius * radius;
+        }
+
+        internal bool TryPlaceGoblinTrio(int index, int facing, RectangleFighter shield, RectangleFighter spear, RectangleFighter axe)
+        {
+            var tunnel = State.Features[index];
+            float midpoint = TunnelMidpoint(index);
+            const float spacing = RectangleCombat.BodySpacing + 0.02f;
+            int first = Mathf.FloorToInt(Mathf.Min(tunnel.Entrance.x, tunnel.Exit.x));
+            int last = Mathf.CeilToInt(Mathf.Max(tunnel.Entrance.x, tunnel.Exit.x));
+            for (int attempt = 0; attempt <= (last - first) * 2; attempt++)
+            {
+                // Try the closest positions to the midpoint first in case a sloped column is too low.
+                float center = midpoint + (attempt + 1) / 2 * (attempt % 2 == 0 ? 1 : -1) * cellSize.x;
+                if (PlaceInTunnel(tunnel, center + facing * spacing, shield, first, last) &&
+                    PlaceInTunnel(tunnel, center - facing * spacing, spear, first, last) &&
+                    PlaceInTunnel(tunnel, center, axe, first, last)) return true;
+            }
+            return false;
+        }
+
+        private bool PlaceInTunnel(TerrainFeature tunnel, float x, RectangleFighter fighter, int first, int last)
+        {
+            int column = Mathf.FloorToInt((x - origin.x) / cellSize.x);
+            if (column <= first || column >= last) return false;
+            int floor = int.MaxValue;
+            foreach (var cell in tunnel.Cells)
+                if (cell.x == column) floor = Mathf.Min(floor, cell.y);
+            if (floor == int.MaxValue || IsSolid(column, floor) || !IsSolid(column, floor - 1)) return false;
+            float y = origin.y + floor * cellSize.y + Skin;
+            if (!Fits(x, y, fighter)) return false;
+            fighter.X = x;
+            fighter.Y = y;
+            return true;
+        }
+
         internal Rect SpikeAtFeet(RectangleFighter fighter)
         {
             int column = Mathf.FloorToInt((fighter.X - origin.x) / cellSize.x);
@@ -107,9 +172,10 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.VelocityY, revealDistance);
         }
 
-        public void Move(RectangleFighter fighter, float dx, float dy, bool allowStep)
+        public bool Move(RectangleFighter fighter, float dx, float dy, bool allowStep)
         {
             Evaluate(fighter);
+            if (HitPitSpikes(fighter)) return true;
             float halfWidth = fighter.HalfWidth;
             bool grounded = !Fits(fighter.X, fighter.Y - 0.035f, fighter) && fighter.VelocityY <= 0;
             int steps = Math.Max(1, Mathf.CeilToInt(Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) / 0.08f));
@@ -141,6 +207,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     }
                 }
                 if (x != targetX && fighter.VelocityX * stepX > 0) fighter.VelocityX = 0;
+                if (HitPitSpikes(fighter)) return true;
                 float y = fighter.Y + stepY;
                 if (Fits(fighter.X, y, fighter)) fighter.Y = y;
                 else
@@ -157,8 +224,32 @@ namespace WelpTimeToDie.RectanglePrototype
                     stepY = 0;
                 }
                 Evaluate(fighter);
+                if (HitPitSpikes(fighter)) return true;
             }
             fighter.TerrainGrounded = !Fits(fighter.X, fighter.Y - 0.035f, fighter) && fighter.VelocityY <= 0;
+            return false;
+        }
+
+        private bool HitPitSpikes(RectangleFighter fighter)
+        {
+            if (!fighter.IsAlive) return false;
+            for (int i = 0; i < State.Features.Count; i++)
+            {
+                Rect spikes = State.Features[i].PitSpikes;
+                if (spikes.width <= 0 || !State.IsOpen(i)) continue;
+                float left = origin.x + spikes.xMin * cellSize.x;
+                float right = origin.x + spikes.xMax * cellSize.x;
+                float tip = origin.y + spikes.yMax * cellSize.y;
+                float baseY = origin.y + spikes.yMin * cellSize.y;
+                if (fighter.X + fighter.HalfWidth <= left || fighter.X - fighter.HalfWidth >= right ||
+                    fighter.Y > tip || fighter.Y + fighter.BodyHeight <= baseY) continue;
+
+                fighter.Y = tip;
+                fighter.Health = 0;
+                fighter.VelocityX = fighter.VelocityY = 0;
+                return true;
+            }
+            return false;
         }
 
         public bool ClearStrike(RectangleFighter from, RectangleFighter to)

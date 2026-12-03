@@ -68,6 +68,30 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             }
         }
         [Test]
+        public void OpenPitSpikesKillAnyFighterOnContactAndStopAtTheTips()
+        {
+            var cells = new List<Vector3Int>();
+            for (int x = 2; x <= 4; x++)
+                for (int y = 1; y < 6; y++) cells.Add(new Vector3Int(x, y));
+            var pit = new TerrainFeature(TerrainFeatureKind.CollapsingFloor, cells, default, default, new Rect(2, 6, 3, 0));
+            var terrain = Terrain(new[] { 6, 6, 6, 6, 6, 6, 6 }, pit);
+            var player = new RectangleFighter { X = 3, Y = 6.002f, Health = 100, IsPlayer = true };
+
+            Assert.That(terrain.Move(player, 0, -3, false), Is.False);
+            Assert.That(terrain.State.IsOpen(0), Is.True);
+            Assert.That(player.Health, Is.EqualTo(100));
+            var copy = terrain.Copy();
+            var goblin = new RectangleFighter { X = 4, Y = 3, Health = 100, Goblin = GoblinRole.Axe };
+
+            Assert.That(copy.Move(player, 0, -20, false), Is.True);
+            Assert.That(copy.Move(goblin, 0, -20, false), Is.True);
+            Assert.That(player.Health, Is.Zero);
+            Assert.That(goblin.Health, Is.Zero);
+            Assert.That(player.Y, Is.EqualTo(pit.PitSpikes.yMax));
+            Assert.That(goblin.Y, Is.EqualTo(pit.PitSpikes.yMax));
+        }
+
+        [Test]
         public void TerrainBlocksMeleeThroughSolidRock()
         {
             var terrain = Terrain(new[] {2,2,2,8,2,2,2,2});

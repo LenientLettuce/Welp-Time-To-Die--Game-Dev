@@ -621,6 +621,72 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
         }
 
         [Test]
+        public void GoblinsKeepTheirWeaponsOnFirstSightAndTakeTurnsThrowing()
+        {
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian, stunSeed: 1);
+            world.Fighters[1].Health = world.Fighters[2].Health = 0;
+            world.Player.X = 20;
+            var spear = new RectangleFighter { Goblin = GoblinRole.Spear, X = 11, Y = RectangleCombat.Ground, Health = 6 };
+            var axe = new RectangleFighter { Goblin = GoblinRole.Axe, X = 9, Y = RectangleCombat.Ground, Health = 6 };
+            world.Fighters.Add(new RectangleFighter
+                { Goblin = GoblinRole.Shield, X = 13, Y = RectangleCombat.Ground, Health = 8, Stun = 60 });
+            world.Fighters.Add(spear);
+            world.Fighters.Add(axe);
+
+            world.PlanEnemies();
+            Assert.That(spear.Move, Is.Not.EqualTo(CombatMove.ThrowWeapon));
+            Assert.That(axe.Move, Is.Not.EqualTo(CombatMove.ThrowWeapon));
+            // Keep the attackers in throwing range while the first-sight delay elapses.
+            spear.Move = axe.Move = CombatMove.None;
+            spear.Stun = axe.Stun = 18;
+            Advance(world, 17);
+            var forecast = world.Copy();
+            forecast.Fighters[4].Stun = forecast.Fighters[5].Stun = 0;
+            Assert.That(forecast.CanStart(4, CombatMove.ThrowWeapon), Is.False);
+            Assert.That(forecast.CanStart(5, CombatMove.ThrowWeapon), Is.False);
+
+            world.Step();
+            world.PlanEnemies();
+            Assert.That(spear.Move, Is.EqualTo(CombatMove.ThrowWeapon));
+            Assert.That(axe.Move, Is.Not.EqualTo(CombatMove.ThrowWeapon));
+            Assert.That(world.CanStart(5, CombatMove.ThrowWeapon), Is.False);
+        }
+
+        [Test]
+        public void ShieldFollowsTwelveFramesAfterPlayerMoveEvenWithMoreMovesQueued()
+        {
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian, stunSeed: 1);
+            world.Fighters[1].Health = world.Fighters[2].Health = 0;
+            var shield = new RectangleFighter { Goblin = GoblinRole.Shield, X = 0.6f, Y = RectangleCombat.Ground, Health = 8 };
+            world.Fighters.Add(shield);
+            world.Fighters.Add(new RectangleFighter
+                { Goblin = GoblinRole.Spear, X = 24, Y = RectangleCombat.Ground, Health = 6, Stun = 60 });
+            world.Fighters.Add(new RectangleFighter
+                { Goblin = GoblinRole.Axe, X = 26, Y = RectangleCombat.Ground, Health = 6, Stun = 60 });
+
+            for (int i = 0; i < 5; i++)
+            {
+                world.Player.X = 8 + i;
+                Assert.That(world.Start(0, CombatMove.Wait, 1, 0), Is.True);
+                world.Step();
+            }
+            Advance(world, 7);
+            world.PlanEnemies();
+            Assert.That(world.Frame, Is.EqualTo(12));
+            Assert.That(shield.Move, Is.EqualTo(CombatMove.None));
+
+            var forecast = world.Copy();
+            forecast.Step();
+            forecast.PlanEnemies();
+            Assert.That(forecast.Fighters[3].Move, Is.EqualTo(CombatMove.Move));
+            Assert.That(shield.Move, Is.EqualTo(CombatMove.None));
+            world.Step();
+            world.PlanEnemies();
+            Assert.That(world.Frame, Is.EqualTo(13));
+            Assert.That(shield.Move, Is.EqualTo(CombatMove.Move));
+        }
+
+        [Test]
         public void TrailingGolemTriesToReestablishTheFlankWhenPlayerGetsPastBoth()
         {
             var world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian, stunSeed: 1);

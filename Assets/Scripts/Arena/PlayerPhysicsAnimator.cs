@@ -12,7 +12,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
     [DefaultExecutionOrder(100)]
     [DisallowMultipleComponent]
-    public sealed class PlayerPhysicsAnimator : MonoBehaviour
+    public sealed partial class PlayerPhysicsAnimator : MonoBehaviour
     {
         [Serializable]
         public struct Joint
@@ -35,6 +35,8 @@ namespace WelpTimeToDie.RectanglePrototype
         private struct Pose
         {
             public float Head, USpine, LSpine, UFArm, LFArm, UBArm, LBArm, UFLeg, LFLeg, FFoot, UBLeg, LBLeg, BFoot, Hip, Stiffness;
+            public float EquipmentAngle;
+            public float HipShift, FrontStep, BackStep, FrontLift, BackLift;
             public Pose(
                 float head, float uSpine, float lSpine, 
                 float uFArm, float lFArm, float uBArm, float lBArm,
@@ -45,6 +47,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 UFArm = uFArm; LFArm = lFArm; UBArm = uBArm; LBArm = lBArm;
                 UFLeg = uFLeg; LFLeg = lFLeg; FFoot = fFoot; UBLeg = uBLeg; LBLeg = lBLeg; BFoot = bFoot;
                 Hip = hip; Stiffness = stiffness;
+                EquipmentAngle = 0;
+                HipShift = FrontStep = BackStep = FrontLift = BackLift = 0;
             }
         }
 
@@ -87,6 +91,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private Transform rootBone;
         private Vector3 rootBindPosition;
         private SpriteRenderer[] parts;
+        private float feetOffset;
         private bool rigMissing;
         private float hip, hipVelocity, hipTarget, stiffness = 1, accumulator;
         private Vector3 lastRootPosition;
@@ -103,7 +108,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void PlaceAtFeet(Vector2 feet, int facing)
         {
-            transform.position = new Vector3(feet.x, feet.y, transform.position.z);
+            transform.position = new Vector3(feet.x, feet.y + feetOffset, transform.position.z);
             
             Vector3 currentScale = transform.localScale;
             float absScaleX = Mathf.Abs(currentScale.x);
@@ -123,15 +128,17 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             else if (frame > lastFrame) DetectEvents(fighter, frame);
             
-            SetTargets(fighter);
+            SetTargets(fighter, frame);
             
             if (discontinuity) SnapToTargets();
+            else if (goblinRole != GoblinRole.None) Apply();
             wasAlive = fighter.IsAlive;
             lastFrame = frame;
 
             Color tint = !fighter.IsAlive ? DeadTint : fighter.HurtFlash > 0 ? HurtTint : Color.white;
             if (preview) tint.a = 0.65f;
             foreach (var part in parts) if (part != null) part.color = tint;
+            if (goblinWeapon != null) goblinWeapon.gameObject.SetActive(fighter.HasWeapon(frame));
         }
 
         public void Simulate(float deltaTime)
@@ -153,14 +160,14 @@ namespace WelpTimeToDie.RectanglePrototype
         private float[] savedState;
         private Vector3 savedRootPosition, savedLastRoot, savedScale;
         private Vector2 savedVelocity, savedAcceleration;
-        private bool savedHasSample, savedAlive;
+        private bool savedHasSample, savedAlive, savedWeaponVisible;
         private int savedFrame, savedHit, savedDeathSide;
         private Color[] savedColors;
 
         public void BeginPreview()
         {
             if (!EnsureRig() || savedState != null) return;
-            savedState = new float[BoneCount * 4 + 5];
+            savedState = new float[BoneCount * 4 + 7];
             for (int i = 0; i < BoneCount; i++) 
             { 
                 savedState[i*4] = bodies[i].Angle; 
@@ -171,10 +178,13 @@ namespace WelpTimeToDie.RectanglePrototype
             int offset = BoneCount * 4;
             savedState[offset] = hip; savedState[offset+1] = hipVelocity; savedState[offset+2] = hipTarget; 
             savedState[offset+3] = stiffness; savedState[offset+4] = accumulator;
+            savedState[offset+5] = equipmentAngle; savedState[offset+6] = equipmentTarget;
+            savedFootwork = footwork;
             
             savedRootPosition = transform.position; savedScale = transform.localScale; savedLastRoot = lastRootPosition;
             savedVelocity = rootVelocity; savedAcceleration = rootAcceleration; savedHasSample = hasRootSample; savedAlive = wasAlive;
             savedFrame = lastFrame; savedHit = lastHitFrame; savedDeathSide = deathSide;
+            savedWeaponVisible = goblinWeapon != null && goblinWeapon.gameObject.activeSelf;
             savedColors = new Color[parts.Length]; 
             for (int i = 0; i < parts.Length; i++) savedColors[i] = parts[i].color;
         }
@@ -192,11 +202,14 @@ namespace WelpTimeToDie.RectanglePrototype
             int offset = BoneCount * 4;
             hip = savedState[offset]; hipVelocity = savedState[offset+1]; hipTarget = savedState[offset+2]; 
             stiffness = savedState[offset+3]; accumulator = savedState[offset+4];
+            equipmentAngle = savedState[offset+5]; equipmentTarget = savedState[offset+6];
+            footwork = savedFootwork;
             
             transform.position = savedRootPosition; transform.localScale = savedScale; lastRootPosition = savedLastRoot;
             rootVelocity = savedVelocity; rootAcceleration = savedAcceleration; hasRootSample = savedHasSample; wasAlive = savedAlive;
             lastFrame = savedFrame; lastHitFrame = savedHit; deathSide = savedDeathSide;
             for (int i = 0; i < parts.Length; i++) parts[i].color = savedColors[i];
+            if (goblinWeapon != null) goblinWeapon.gameObject.SetActive(savedWeaponVisible);
             savedState = null; 
             Apply();
         }
@@ -233,12 +246,15 @@ namespace WelpTimeToDie.RectanglePrototype
             hipVelocity -= 0.8f * strength;
         }
 
-        private void SetTargets(RectangleFighter fighter)
+        private void SetTargets(RectangleFighter fighter, int frame)
         {
             if (!fighter.IsAlive)
             {
+                footwork.Grounded = false;
+                footwork.HipTarget = 0;
                 stiffness = 0.2f;
                 hipTarget = -0.3f;
+                equipmentTarget = -deathSide * 70;
                 SetTarget(PlayerBone.LowerSpine, deathSide * groundAngle * Mathf.Deg2Rad);
                 SetTarget(PlayerBone.UpperSpine, deathSide * (groundAngle + 10) * Mathf.Deg2Rad);
                 SetTarget(PlayerBone.Head, deathSide * 25 * Mathf.Deg2Rad);
@@ -248,9 +264,17 @@ namespace WelpTimeToDie.RectanglePrototype
                 SetTarget(PlayerBone.UpperBackLeg, 0); SetTarget(PlayerBone.LowerBackLeg, 0); SetTarget(PlayerBone.BackFoot, 0);
                 return;
             }
-            var pose = PoseFor(fighter);
+            var pose = goblinRole == GoblinRole.None ? PoseFor(fighter) : GoblinPose(fighter, frame);
             stiffness = pose.Stiffness;
             hipTarget = pose.Hip;
+            equipmentTarget = pose.EquipmentAngle;
+            if (goblinRole != GoblinRole.None)
+            {
+                footwork.Grounded = fighter.IsGrounded && fighter.Stun == 0;
+                footwork.HipTarget = pose.HipShift;
+                footwork.Front = new Vector2(pose.FrontStep, pose.FrontLift);
+                footwork.Back = new Vector2(pose.BackStep, pose.BackLift);
+            }
             SetTarget(PlayerBone.Head, -pose.Head * Mathf.Deg2Rad);
             SetTarget(PlayerBone.UpperSpine, -pose.USpine * Mathf.Deg2Rad);
             SetTarget(PlayerBone.LowerSpine, -pose.LSpine * Mathf.Deg2Rad);
@@ -289,7 +313,7 @@ namespace WelpTimeToDie.RectanglePrototype
                         float legSwing = Mathf.Cos(phase);
                         return new Pose(
                             2, 3 + 1.5f * Mathf.Sin(2 * phase), 3 + 1.5f * Mathf.Sin(2 * phase), 
-                            8 + 28 * swing, 15 + 30 * swing, -4 - 28 * swing, -10 - 30 * swing, 
+                            8 + 28 * swing, 15 + 30 * swing, -4 - 28 * swing, -10 - 30 * swing,
                             20 * legSwing, -10 * legSwing, 5, -20 * legSwing, 10 * legSwing, -5, 
                             -0.05f + 0.04f * Mathf.Cos(2 * phase), 1);
                     }
@@ -424,6 +448,13 @@ namespace WelpTimeToDie.RectanglePrototype
             float hw = 2 * Mathf.PI * hipFrequency * Mathf.Max(0.5f, stiffness);
             hipVelocity += (hw * hw * (hipTarget - hip) - 2 * hipDampingRatio * hw * hipVelocity) * dt;
             hip += hipVelocity * dt;
+            equipmentAngle = Mathf.Lerp(equipmentAngle, equipmentTarget, 1 - Mathf.Exp(-30 * dt));
+            if (goblinRole != GoblinRole.None)
+            {
+                footwork.HipVelocity += (hw * hw * (footwork.HipTarget - footwork.HipShift) -
+                    2 * hipDampingRatio * hw * footwork.HipVelocity) * dt;
+                footwork.HipShift += footwork.HipVelocity * dt;
+            }
         }
 
         private void Apply()
@@ -433,16 +464,19 @@ namespace WelpTimeToDie.RectanglePrototype
             
             if (rootBone != null)
             {
-                rootBone.localPosition = rootBindPosition + new Vector3(0, hip, 0);
+                rootBone.localPosition = rootBindPosition + new Vector3(footwork.HipShift, hip, 0);
 
                 // Floor constraint: Ensure the lowest part of the legs never penetrates the floor
-                float floorY = transform.position.y;
+                float floorY = transform.position.y - feetOffset;
+                if (footwork.Grounded) ApplyGoblinFootwork(floorY);
                 float minFootY = Mathf.Min(
                     bodies[(int)PlayerBone.FrontFoot].Bone.position.y,
                     bodies[(int)PlayerBone.BackFoot].Bone.position.y,
                     bodies[(int)PlayerBone.LowerFrontLeg].Bone.position.y,
                     bodies[(int)PlayerBone.LowerBackLeg].Bone.position.y
                 );
+                if (goblinRole != GoblinRole.None)
+                    minFootY = Mathf.Min(minFootY, GoblinToeY(PlayerBone.FrontFoot), GoblinToeY(PlayerBone.BackFoot));
                 
                 // If any foot/leg bone dips below the terrain's mathematical surface, push the root up
                 if (minFootY < floorY)
@@ -450,12 +484,16 @@ namespace WelpTimeToDie.RectanglePrototype
                     rootBone.position += Vector3.up * (floorY - minFootY);
                 }
             }
+            ApplyGoblinEquipment();
         }
 
         private void SnapToTargets()
         {
             foreach (var body in bodies) { body.Angle = body.Target; body.Velocity = 0; }
             hip = hipTarget;
+            equipmentAngle = equipmentTarget;
+            footwork.HipShift = footwork.HipTarget;
+            footwork.HipVelocity = 0;
             hipVelocity = 0;
             accumulator = 0;
             hasRootSample = false;
@@ -495,7 +533,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 return false;
             }
 
-            bool rightLeads = transform.InverseTransformPoint(uRightArmT.position).x >= transform.InverseTransformPoint(uLeftArmT.position).x;
+            bool rightLeads = goblinRole == GoblinRole.None &&
+                transform.InverseTransformPoint(uRightArmT.position).x >= transform.InverseTransformPoint(uLeftArmT.position).x;
             
             bodies = new Body[BoneCount];
             bodies[(int)PlayerBone.Head] = CreateBody(headT, head);
@@ -517,6 +556,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
             rootBone = lSpineT; 
             rootBindPosition = lSpineT.localPosition;
+            if (goblinRole != GoblinRole.None) CacheGoblinLegs();
             
             parts = GetComponentsInChildren<SpriteRenderer>(true);
             

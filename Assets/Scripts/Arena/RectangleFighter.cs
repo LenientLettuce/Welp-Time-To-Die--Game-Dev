@@ -5,13 +5,25 @@ using UnityEngine;
 namespace WelpTimeToDie.RectanglePrototype
 {
     public enum FighterClass { Barbarian, Rogue, Wizard }
-    public enum CombatMove { None, Move, Dash, Jump, Punch, Heavy, Block, Special, Wait, Uppercut, Kick, DashKick, Sweep, Backstep, RaiseRock, CoreLaser }
+    public enum CombatMove
+    {
+        None, Move, Dash, Jump, Punch, Heavy, Block, Special, Wait, Uppercut, Kick, DashKick, Sweep,
+        Backstep, RaiseRock, CoreLaser, ShieldBash, SpearThrust, AxeSwing, ThrowWeapon, UnarmedPunch
+    }
+    public enum GoblinRole { None, Shield, Spear, Axe }
     public sealed class RectangleFighter
     {
         public string Name;
         public FighterClass Class;
         public bool IsPlayer, Armored;
         public bool IsGolem;
+        public GoblinRole Goblin;
+        internal int WeaponReturnsAt;
+        internal int FirstSawPlayerAt = -1;
+        internal float? GoblinMoveTarget;
+        internal float GoblinStridePhase;
+        internal float GoblinTravelSpeed;
+        public bool HasWeapon(int frame) => frame >= WeaponReturnsAt;
         public const float GolemSizeMultiplier = 1.5f;
         public const float BaseHalfWidth = 0.45f, BaseHeight = 1.8f;
         public float SizeMultiplier => IsGolem ? GolemSizeMultiplier : 1f;

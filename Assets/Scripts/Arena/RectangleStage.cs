@@ -11,9 +11,13 @@ namespace WelpTimeToDie.RectanglePrototype
         [SerializeField] private SpriteRenderer enemyBody;
         [SerializeField] private GolemPhysicsAnimator enemyGolem;
         [SerializeField] private PlayerPhysicsAnimator playerAnimator;
+        [SerializeField] private GameObject shieldGoblin;
+        [SerializeField] private GameObject spearGoblin;
+        [SerializeField] private GameObject axeGoblin;
         [SerializeField] private bool useMapCamera;
         private GolemPhysicsAnimator secondGolem;
         private SpriteRenderer secondEnemyBody;
+        private readonly PlayerPhysicsAnimator[] goblinRigs = new PlayerPhysicsAnimator[3];
 
         private void EnsureSecondGolem(int fighterCount)
         {
@@ -30,14 +34,35 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        internal GolemPhysicsAnimator EnemyRig(int index) => index == 1 ? enemyGolem : secondGolem;
-        internal SpriteRenderer EnemyBody(int index) => index == 1 ? enemyBody : secondEnemyBody;
+        internal GolemPhysicsAnimator EnemyRig(int index) => index == 1 ? enemyGolem : index == 2 ? secondGolem : null;
+        internal SpriteRenderer EnemyBody(int index) => index == 1 ? enemyBody : index == 2 ? secondEnemyBody : null;
+        internal PlayerPhysicsAnimator GoblinRig(int index) =>
+            index >= 3 && index < 3 + goblinRigs.Length ? goblinRigs[index - 3] : null;
+
+        private void EnsureGoblinRigs(RectangleCombat world)
+        {
+            for (int i = 3; i < world.Fighters.Count; i++)
+            {
+                var role = world.Fighters[i].Goblin;
+                if (role == GoblinRole.None || GoblinRig(i) != null) continue;
+                GameObject prefab = role == GoblinRole.Shield ? shieldGoblin : role == GoblinRole.Spear ? spearGoblin : axeGoblin;
+                if (prefab == null) continue;
+                var instance = Instantiate(prefab, transform);
+                instance.name = world.Fighters[i].Name;
+                var rig = instance.AddComponent<PlayerPhysicsAnimator>();
+                rig.ConfigureGoblin(role);
+                instance.SetActive(false);
+                goblinRigs[i - 3] = rig;
+            }
+        }
 
         public void AdvanceRig(float seconds) 
         {
             enemyGolem?.Simulate(Mathf.Min(seconds, 0.1f));
             secondGolem?.Simulate(Mathf.Min(seconds, 0.1f));
             playerAnimator?.Simulate(Mathf.Min(seconds, 0.1f));
+            foreach (var rig in goblinRigs)
+                if (rig != null && rig.isActiveAndEnabled) rig.Simulate(Mathf.Min(seconds, 0.1f));
         }
 
         private RectangleGhostPreview ghosts;
@@ -47,8 +72,14 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void PreparePreview(RectangleCombat origin, RectanglePlan plan)
         {
-            EnsureSecondGolem(origin.Fighters.Count);
-            ghosts ??= new RectangleGhostPreview(playerAnimator, playerBody, this, origin.Fighters.Count);
+            var last = plan.Frames[plan.Frames.Count - 1];
+            EnsureSecondGolem(last.Fighters.Count);
+            EnsureGoblinRigs(last);
+            if (ghosts == null || ghosts.FighterCount != last.Fighters.Count)
+            {
+                ghosts?.Dispose();
+                ghosts = new RectangleGhostPreview(playerAnimator, playerBody, this, last.Fighters.Count);
+            }
             ghosts.Capture(origin, plan, playerAnimator, this);
         }
 
@@ -79,6 +110,12 @@ namespace WelpTimeToDie.RectanglePrototype
             enemyGolem?.ResetRig();
             secondGolem?.ResetRig();
             playerAnimator?.ResetRig();
+            foreach (var rig in goblinRigs)
+            {
+                if (rig == null) continue;
+                rig.ResetRig();
+                rig.gameObject.SetActive(false);
+            }
         }
 
         public void PlaceOnTerrain(WelpTimeToDie.Levels.ProceduralTerrainMap map)
@@ -161,12 +198,15 @@ namespace WelpTimeToDie.RectanglePrototype
             }
 
             EnsureSecondGolem(world.Fighters.Count);
+            EnsureGoblinRigs(world);
+            DrawFinishPoint(world);
             float enemyFeet = float.PositiveInfinity, enemyTop = float.NegativeInfinity;
             for (int i = 1; i < world.Fighters.Count; i++)
             {
                 var fighter = world.Fighters[i].Copy();
-                fighter.X = Mathf.Lerp(fighter.X, next?.Fighters[i].X ?? fighter.X, blend);
-                fighter.Y = Mathf.Lerp(fighter.Y, next?.Fighters[i].Y ?? fighter.Y, blend);
+                var following = next != null && i < next.Fighters.Count ? next.Fighters[i] : fighter;
+                fighter.X = Mathf.Lerp(fighter.X, following.X, blend);
+                fighter.Y = Mathf.Lerp(fighter.Y, following.Y, blend);
                 var rig = EnemyRig(i);
                 var body = EnemyBody(i);
                 Color color = i == 1 ? Amber : Violet;
@@ -178,7 +218,17 @@ namespace WelpTimeToDie.RectanglePrototype
                     DrawHealthBar(fighter.X, visualTop, fighter, color);
                     if (body != null) body.enabled = false;
                 }
-                else DrawBody(body, fighter, null, 0, color);
+                else if (GoblinRig(i) is { } goblin)
+                {
+                    fighter.VelocityX = Mathf.Lerp(fighter.VelocityX, following.VelocityX, blend);
+                    fighter.GoblinTravelSpeed = Mathf.Lerp(fighter.GoblinTravelSpeed, following.GoblinTravelSpeed, blend);
+                    fighter.GoblinStridePhase = Mathf.LerpAngle(fighter.GoblinStridePhase * Mathf.Rad2Deg,
+                        following.GoblinStridePhase * Mathf.Rad2Deg, blend) * Mathf.Deg2Rad;
+                    goblin.gameObject.SetActive(true);
+                    goblin.Show(fighter, world.Frame, false);
+                    if (fighter.IsAlive) DrawHealthBar(fighter.X, visualTop, fighter, color);
+                }
+                else if (body != null) DrawBody(body, fighter, null, 0, color);
 
                 if (!fighter.IsAlive) continue;
                 enemyFeet = Mathf.Min(enemyFeet, fighter.Y);
@@ -235,7 +285,27 @@ namespace WelpTimeToDie.RectanglePrototype
                     if (firing) Box(midpoint.x, midpoint.y, delta.magnitude, 0.08f, Color.white, angle);
                 }
             }
+            foreach (var shot in world.Projectiles)
+            {
+                var weapon = GoblinRig(shot.Owner)?.WeaponSprite;
+                if (weapon == null) continue;
+                bool axe = world.Fighters[shot.Owner].Goblin == GoblinRole.Axe;
+                float angle = axe ? world.Frame * 36f : Mathf.Atan2(shot.VelocityY, shot.VelocityX) * Mathf.Rad2Deg - 90;
+                float scale = (axe ? 0.65f : 1.2f) / Mathf.Max(weapon.bounds.size.x, weapon.bounds.size.y);
+                Box(shot.X, shot.Y, scale, scale, Color.white, angle).sprite = weapon;
+            }
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        private void DrawFinishPoint(RectangleCombat world)
+        {
+            if (!world.HasFinishPoint) return;
+            float x = world.FinishX;
+            float y = world.FinishGroundY + 1;
+            for (int i = 5; i >= 1; i--)
+                Box(x, y, 0.55f + i * 0.17f, 1.95f + i * 0.17f, new Color(0.10f, 0.52f, 1f, 0.075f));
+            Box(x, y, 0.55f, 1.95f, new Color(0.25f, 0.72f, 1f, 0.85f));
+            Box(x, y, 0.38f, 1.78f, new Color(0.67f, 0.91f, 1f, 0.80f));
         }
 
         private void DrawBody(SpriteRenderer body, RectangleFighter fighter, RectangleFighter next, float blend, Color color, float aim = 0)
@@ -315,6 +385,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             var item = overlays[used++];
             item.enabled = true;
+            item.sprite = playerBody.sprite;
             item.transform.position = new Vector3(x, y, 0);
             item.transform.localScale = new Vector3(width, height, 1);
             item.transform.rotation = Quaternion.Euler(0, 0, angle);

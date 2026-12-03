@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using WelpTimeToDie.Levels;
+
+namespace WelpTimeToDie.RectanglePrototype
+{
+    public sealed partial class RectangleCombat
+    {
+        private const int ShieldDelayFrames = 12;
+        private const int GoblinThrowGraceFrames = 18;
+        private const int WeaponReturnFrames = FramesPerSecond * 3 / 2;
+        private const float ThrowRange = 12;
+        private int goblinTunnel = -1;
+        private float shieldFollowTarget;
+        private Queue<(int DueFrame, float X)> shieldFollowTargets;
+
+        internal bool HasFinishPoint { get; private set; }
+        internal float FinishX => RightLimit(Player);
+        internal float FinishGroundY => Terrain.Surface(FinishX);
+
+        internal void SetUpMapEncounter()
+        {
+            HasFinishPoint = Terrain != null;
+            Player.Health = Player.MaxHealth = RoundCombatValue(Player.MaxHealth * 1.25f);
+            if (Terrain != null) goblinTunnel = Terrain.LongestTunnel();
+        }
+
+        private static int RoundCombatValue(float value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
+
+        private static float MovementMultiplier(RectangleFighter fighter) => fighter.Goblin switch
+        {
+            GoblinRole.Shield => 1.5f * GolemSpeedMultiplier,
+            GoblinRole.Spear => 2f * GolemSpeedMultiplier,
+            GoblinRole.Axe => 2.2f * GolemSpeedMultiplier,
+            _ => fighter.IsGolem ? GolemSpeedMultiplier : 1f
+        };
+
+        private static MoveSpec GoblinSpec(RectangleFighter fighter, CombatMove move)
+        {
+            int golemPunch = BaseSpec(fighter, CombatMove.Punch).Damage * 3 / 2;
+            int weaponDamage = fighter.Goblin == GoblinRole.Axe ? RoundCombatValue(golemPunch * 2.2f) : golemPunch;
+            return move switch
+            {
+                CombatMove.Move => new MoveSpec("Step", 0, fighter.Goblin == GoblinRole.Shield ? 1 : 4),
+                CombatMove.Backstep => new MoveSpec("Backstep", 0, 4, 8),
+                CombatMove.ShieldBash => new MoveSpec("Shield bash", 7, 14, 16, RoundCombatValue(golemPunch * 0.5f), 1f, 4, 3),
+                CombatMove.SpearThrust => new MoveSpec("Spear thrust", 7, 14, 15, weaponDamage, 2.8f, 2, 4),
+                CombatMove.AxeSwing => new MoveSpec("Axe swing", 6, 12, 13, weaponDamage, 1.2f, 3, 4),
+                CombatMove.ThrowWeapon => new MoveSpec(fighter.Goblin == GoblinRole.Axe ? "Throw axe" : "Throw spear",
+                    9, 15, WeaponReturnFrames, weaponDamage, ThrowRange, 2, 3, projectile: true),
+                CombatMove.UnarmedPunch => new MoveSpec("Unarmed punch", 3, 8, 10,
+                    RoundCombatValue(weaponDamage * 0.1f), 0.65f),
+                _ => BaseSpec(fighter, move)
+            };
+        }
+
+        private bool IsGoblinMoveAvailable(RectangleFighter fighter, CombatMove move)
+        {
+            return move switch
+            {
+                CombatMove.Wait or CombatMove.Move => true,
+                CombatMove.Jump => fighter.Goblin == GoblinRole.Axe,
+                CombatMove.Backstep => fighter.Goblin == GoblinRole.Spear,
+                CombatMove.ShieldBash => fighter.Goblin == GoblinRole.Shield &&
+                    !Fighters.Exists(other => other != fighter && other.Goblin != GoblinRole.None && other.IsAlive),
+                CombatMove.SpearThrust => fighter.Goblin == GoblinRole.Spear && fighter.HasWeapon(Frame),
+                CombatMove.AxeSwing => fighter.Goblin == GoblinRole.Axe && fighter.HasWeapon(Frame),
+                CombatMove.ThrowWeapon => fighter.Goblin != GoblinRole.Shield && fighter.HasWeapon(Frame) &&
+                    fighter.FirstSawPlayerAt >= 0 && Frame - fighter.FirstSawPlayerAt >= GoblinThrowGraceFrames &&
+                    !Fighters.Exists(ally => ally != fighter && ally.Goblin != GoblinRole.None && ally.IsAlive &&
+                        ally.Move == CombatMove.ThrowWeapon),
+                CombatMove.UnarmedPunch => fighter.Goblin != GoblinRole.Shield && !fighter.HasWeapon(Frame),
+                _ => false
+            };
+        }
+
+        private bool TrySpawnGoblins()
+        {
+            if (goblinTunnel < 0 || Fighters.Count != 3 || Lost || Won || !Terrain.CanReveal(goblinTunnel, Player))
+                return false;
+
+            int towardPlayer = Player.X < Terrain.TunnelMidpoint(goblinTunnel) ? -1 : 1;
+            var shield = NewGoblin(GoblinRole.Shield, "Shield goblin", 8, towardPlayer);
+            var spear = NewGoblin(GoblinRole.Spear, "Spear goblin", 6, towardPlayer);
+            var axe = NewGoblin(GoblinRole.Axe, "Axe goblin", 6, towardPlayer);
+            if (!Terrain.TryPlaceGoblinTrio(goblinTunnel, towardPlayer, shield, spear, axe)) return false;
+
+            Fighters.Add(shield);
+            Fighters.Add(spear);
+            Fighters.Add(axe);
+            shieldFollowTarget = shield.X;
+            LastEvent = "A goblin trio emerges in the secret corridor.";
+            return true;
+        }
+
+        private static RectangleFighter NewGoblin(GoblinRole role, string name, int hp, int facing)
+            => new RectangleFighter
+            {
+                Goblin = role, Name = name, MaxHealth = hp, Health = hp,
+                Facing = facing, TerrainGrounded = true
+            };
+
+        private void RecordShieldFollow()
+        {
+            if (Fighters.Count != 6 || !Fighters[3].IsAlive || Fighters[3].Goblin != GoblinRole.Shield) return;
+            shieldFollowTargets ??= new Queue<(int DueFrame, float X)>();
+            shieldFollowTargets.Enqueue((Frame + ShieldDelayFrames, Player.X));
+        }
+
+        private void UpdateShieldFollow()
+        {
+            while (shieldFollowTargets != null && shieldFollowTargets.Count > 0 &&
+                shieldFollowTargets.Peek().DueFrame <= Frame)
+                shieldFollowTarget = shieldFollowTargets.Dequeue().X;
+        }
+
+        private void PlanGoblins()
+        {
+            if (Fighters.Count != 6 || Fighters[3].Goblin != GoblinRole.Shield) return;
+            UpdateShieldFollow();
+            var shield = Fighters[3];
+            var spear = Fighters[4];
+            var axe = Fighters[5];
+            if (shield.IsReady)
+            {
+                float aim = Player.X - shield.X;
+                float follow = shieldFollowTarget - shield.X;
+                if (CanStrike(3, CombatMove.ShieldBash))
+                    Start(3, CombatMove.ShieldBash, aim, 0);
+                else if (Math.Abs(follow) > 1.25f)
+                    StartGoblinStep(3, shieldFollowTarget - Math.Sign(follow) * 1.15f, follow);
+                else if (Math.Abs(follow) > 0.01f) shield.Facing = Math.Sign(follow);
+            }
+            PlanGoblinAttacker(4, CombatMove.SpearThrust, shield);
+            PlanGoblinAttacker(5, CombatMove.AxeSwing, shield);
+        }
+
+        private bool CanStrike(int index, CombatMove move)
+        {
+            var fighter = Fighters[index];
+            float distance = Math.Abs(Player.X - fighter.X);
+            return CanStart(index, move) && distance < Spec(fighter, move).Reach + fighter.HalfWidth + Player.HalfWidth &&
+                OverlapHeight(fighter, Player, 0.2f) && (Terrain == null || Terrain.ClearStrike(fighter, Player));
+        }
+
+        private bool HasShieldCover(RectangleFighter attacker, RectangleFighter target)
+        {
+            if (!attacker.IsPlayer || target.Goblin is not (GoblinRole.Spear or GoblinRole.Axe) || Fighters.Count < 6)
+                return false;
+            var shield = Fighters[3];
+            float shieldDistance = (shield.X - attacker.X) * attacker.Facing;
+            float targetDistance = (target.X - attacker.X) * attacker.Facing;
+            return shield.Goblin == GoblinRole.Shield && shield.IsAlive && shield.Facing == -attacker.Facing &&
+                shieldDistance > 0 && shieldDistance < targetDistance &&
+                OverlapHeight(attacker, shield, 0.2f) && OverlapHeight(shield, target, 0.2f) &&
+                (Terrain == null || Terrain.ClearStrike(attacker, shield));
+        }
+
+        private void PlanGoblinAttacker(int index, CombatMove armedAttack, RectangleFighter shield)
+        {
+            var fighter = Fighters[index];
+            if (!fighter.IsAlive) return;
+            float dx = Player.X - fighter.X;
+            float distance = Math.Abs(dx);
+            var aim = CorePosition(Player) - CorePosition(fighter);
+            bool visible = aim.sqrMagnitude <= ThrowRange * ThrowRange &&
+                (Terrain == null || Terrain.ClearStrike(fighter, Player));
+            if (visible && fighter.FirstSawPlayerAt < 0) fighter.FirstSawPlayerAt = Frame;
+            if (!fighter.IsReady) return;
+
+            bool spear = fighter.Goblin == GoblinRole.Spear;
+            bool armed = fighter.HasWeapon(Frame);
+            var attack = armed ? armedAttack : CombatMove.UnarmedPunch;
+            float side = Player.X < shield.X ? -1 : 1;
+            bool shieldBetween = shield.IsAlive && (fighter.X - shield.X) * side < 0;
+            if (spear && armed && visible && !shieldBetween && distance < 1.65f &&
+                StartGoblinStep(index, Player.X - Math.Sign(dx) * 2.6f, dx, CombatMove.Backstep)) return;
+
+            if (CanStrike(index, attack))
+            {
+                Start(index, attack, dx, 0);
+                return;
+            }
+
+            float throwDistance = spear ? 5.5f : 4.5f;
+            if (armed && visible && aim.sqrMagnitude >= throwDistance * throwDistance &&
+                Start(index, CombatMove.ThrowWeapon, aim.x, aim.y)) return;
+
+            if (!spear && shieldBetween && Math.Abs(fighter.X - shield.X) < 1.6f &&
+                (Terrain == null || Terrain.Fits(fighter.X, fighter.Y + fighter.BodyHeight, fighter)) &&
+                Start(index, CombatMove.Jump, dx, 0)) return;
+
+            bool holdingFormation = spear && armed && shieldBetween;
+            float desired = holdingFormation ? shield.X - side * (BodySpacing + 0.12f) : Player.X;
+            float stop = holdingFormation ? 0.28f : spear && armed && visible ? 2.55f : BodySpacing;
+            float advance = desired - fighter.X;
+            if (Math.Abs(advance) > stop + 0.10f)
+            {
+                float target = holdingFormation ? desired : desired - Math.Sign(advance) * stop;
+                bool retreat = spear && visible && advance * dx < 0;
+                StartGoblinStep(index, target, retreat ? dx : advance, retreat ? CombatMove.Backstep : CombatMove.Move);
+            }
+            else Start(index, CombatMove.Wait, dx, 0);
+        }
+
+        private bool StartGoblinStep(int index, float target, float aim, CombatMove move = CombatMove.Move)
+        {
+            var fighter = Fighters[index];
+            target = Clamp(target, LeftLimit(fighter), RightLimit(fighter));
+            if (Math.Abs(target - fighter.X) < 0.08f || !Start(index, move, aim, 0)) return false;
+            fighter.GoblinMoveTarget = target;
+            return true;
+        }
+    }
+}

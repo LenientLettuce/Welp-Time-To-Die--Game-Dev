@@ -1,116 +1,90 @@
 using System;
 using UnityEngine;
-using UnityEngine.UIElements;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace WelpTimeToDie.RectanglePrototype
 {
-    internal sealed class MovementAimDial : VisualElement
+    [RequireComponent(typeof(CanvasRenderer))]
+    internal sealed class MovementAimDial : MaskableGraphic, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
-        private static readonly Color Grid = new Color32(67, 99, 119, 255);
-        private static readonly Color Accent = new Color32(116, 228, 246, 255);
+        private static readonly Color32 Grid = new Color32(67, 99, 119, 255);
+        private static readonly Color32 Accent = new Color32(116, 228, 246, 255);
         private Vector2 aim;
-        private int dragPointer = -1;
+        private float Radius => Mathf.Min(rectTransform.rect.width, rectTransform.rect.height) * 0.5f - 7;
 
+        public bool Interactable { get; set; }
         public event Action<Vector2> AimChanged;
-        private float Radius => Mathf.Max(0, Mathf.Min(contentRect.width, contentRect.height) * 0.5f - 7f);
-
-        public MovementAimDial()
-        {
-            name = "movementDial";
-            tooltip = "Drag to set direction and power. The inner ring marks the old launch strength.";
-            AddToClassList("movement-dial");
-            generateVisualContent += Draw;
-            RegisterCallback<PointerDownEvent>(OnPointerDown);
-            RegisterCallback<PointerMoveEvent>(OnPointerMove);
-            RegisterCallback<PointerUpEvent>(OnPointerUp);
-            RegisterCallback<PointerCaptureOutEvent>(e =>
-            {
-                if (e.pointerId == dragPointer) dragPointer = -1;
-            });
-        }
 
         public void SetAim(Vector2 value)
         {
             if (aim == value) return;
             aim = value;
-            MarkDirtyRepaint();
+            SetVerticesDirty();
         }
 
-        private void OnPointerDown(PointerDownEvent evt)
-        {
-            if (evt.button != 0 || dragPointer >= 0) return;
-            dragPointer = evt.pointerId;
-            this.CapturePointer(dragPointer);
-            ReadPointer(evt.localPosition);
-            evt.StopPropagation();
-        }
+        public void OnPointerDown(PointerEventData data) => ReadPointer(data);
+        public void OnDrag(PointerEventData data) => ReadPointer(data);
+        public void OnPointerUp(PointerEventData data) => ReadPointer(data);
 
-        private void OnPointerMove(PointerMoveEvent evt)
+        private void ReadPointer(PointerEventData data)
         {
-            if (evt.pointerId != dragPointer) return;
-            ReadPointer(evt.localPosition);
-            evt.StopPropagation();
-        }
-
-        private void OnPointerUp(PointerUpEvent evt)
-        {
-            if (evt.pointerId != dragPointer || evt.button != 0) return;
-            ReadPointer(evt.localPosition);
-            this.ReleasePointer(dragPointer);
-            dragPointer = -1;
-            evt.StopPropagation();
-        }
-
-        private void ReadPointer(Vector2 point)
-        {
-            if (!enabledInHierarchy || Radius <= 0) return;
-            Vector2 offset = (point - contentRect.center) / Radius;
-            offset.y = -offset.y;
+            if (!Interactable || data.button != PointerEventData.InputButton.Left || Radius <= 0) return;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rectTransform, data.position,
+                data.pressEventCamera, out Vector2 point)) return;
+            Vector2 offset = (point - rectTransform.rect.center) / Radius;
             Vector2 direction = offset.sqrMagnitude < 0.0001f ? aim.normalized : offset.normalized;
             float power = Mathf.Clamp(offset.magnitude, RectangleCombat.MinMovementPower, 1f);
             AimChanged?.Invoke(direction * power);
         }
 
-        private void Draw(MeshGenerationContext context)
+        protected override void OnPopulateMesh(VertexHelper mesh)
         {
+            mesh.Clear();
             float radius = Radius;
             if (radius <= 0) return;
-
-            Vector2 center = contentRect.center;
-            var painter = context.painter2D;
-            painter.lineWidth = 1;
-            painter.strokeColor = Grid;
-            painter.fillColor = new Color32(24, 40, 52, 255);
-            Circle(painter, center, radius);
-            painter.Fill();
-            painter.Stroke();
-
-            Circle(painter, center, radius * RectangleCombat.LegacyMovementPower);
-            painter.Stroke();
-            painter.BeginPath();
-            painter.MoveTo(center - Vector2.right * radius);
-            painter.LineTo(center + Vector2.right * radius);
-            painter.MoveTo(center - Vector2.up * radius);
-            painter.LineTo(center + Vector2.up * radius);
-            painter.Stroke();
-
-            Vector2 tip = center + new Vector2(aim.x, -aim.y) * radius;
-            painter.lineWidth = 2;
-            painter.strokeColor = Accent;
-            painter.BeginPath();
-            painter.MoveTo(center);
-            painter.LineTo(tip);
-            painter.Stroke();
-            painter.fillColor = Accent;
-            Circle(painter, tip, 5);
-            painter.Fill();
+            Vector2 center = rectTransform.rect.center;
+            Circle(mesh, center, radius, new Color32(24, 40, 52, 255), true);
+            Circle(mesh, center, radius, Grid, false);
+            Circle(mesh, center, radius * RectangleCombat.LegacyMovementPower, Grid, false);
+            Line(mesh, center - Vector2.right * radius, center + Vector2.right * radius, 1, Grid);
+            Line(mesh, center - Vector2.up * radius, center + Vector2.up * radius, 1, Grid);
+            Vector2 tip = center + aim * radius;
+            Line(mesh, center, tip, 2, Accent);
+            Circle(mesh, tip, 5, Accent, true);
         }
 
-        private static void Circle(Painter2D painter, Vector2 center, float radius)
+        private static void Circle(VertexHelper mesh, Vector2 center, float radius, Color32 tint, bool filled)
         {
-            painter.BeginPath();
-            painter.Arc(center, radius, Angle.Degrees(0), Angle.Degrees(360));
-            painter.ClosePath();
+            const int segments = 48;
+            Vector2 previous = center + Vector2.right * radius;
+            for (int i = 1; i <= segments; i++)
+            {
+                float angle = i * (Mathf.PI * 2 / segments);
+                Vector2 next = center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                if (filled)
+                {
+                    int index = mesh.currentVertCount;
+                    mesh.AddVert(center, tint, Vector2.zero);
+                    mesh.AddVert(previous, tint, Vector2.zero);
+                    mesh.AddVert(next, tint, Vector2.zero);
+                    mesh.AddTriangle(index, index + 1, index + 2);
+                }
+                else Line(mesh, previous, next, 1, tint);
+                previous = next;
+            }
+        }
+
+        private static void Line(VertexHelper mesh, Vector2 start, Vector2 end, float width, Color32 tint)
+        {
+            Vector2 normal = Vector2.Perpendicular(end - start).normalized * (width * 0.5f);
+            int index = mesh.currentVertCount;
+            mesh.AddVert(start - normal, tint, Vector2.zero);
+            mesh.AddVert(start + normal, tint, Vector2.zero);
+            mesh.AddVert(end + normal, tint, Vector2.zero);
+            mesh.AddVert(end - normal, tint, Vector2.zero);
+            mesh.AddTriangle(index, index + 1, index + 2);
+            mesh.AddTriangle(index, index + 2, index + 3);
         }
     }
 }

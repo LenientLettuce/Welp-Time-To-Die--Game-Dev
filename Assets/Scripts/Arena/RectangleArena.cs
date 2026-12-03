@@ -1,30 +1,34 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.UIElements;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+using WelpTimeToDie.Cameras;
 
 namespace WelpTimeToDie.RectanglePrototype
 {
+    [ExecuteAlways]
     public sealed class RectangleArena : MonoBehaviour
     {
         [SerializeField] private RectangleStage stage;
-        private readonly Dictionary<CombatMove, Button> moves = new Dictionary<CombatMove, Button>();
         private RectangleCombat world, playbackOrigin;
         private readonly ArenaAnalytics analytics = new ArenaAnalytics();
-        [SerializeField] private UnityEngine.UIElements.VisualTreeAsset hudAsset;
-        [SerializeField] private PanelSettings savedPanel;
+        [SerializeField] private Font hudFont;
         [SerializeField] private WelpTimeToDie.Levels.ProceduralTerrainMap terrain;
         [SerializeField] private WelpTimeToDie.Cameras.MapCameraController mapCamera;
         private const float DefaultMovementPower = 0.6f;
         private readonly Dictionary<CombatMove, Vector2> movementAims = new Dictionary<CombatMove, Vector2>();
         private bool paused;
-        private VisualElement root;
+        private ArenaHud hud;
+        private bool runtimeHud;
+        private MapCameraInput mapInput;
+        private string displayedSeed;
         public RectangleCombat World => world;
         public RectanglePlan CurrentPlan => plan;
         public bool IsPlaying => playing;
         public bool IsWatching => previewPlan != null;
         public bool IsPaused => paused;
-        public UIDocument Document => document;
         private WelpTimeToDie.Levels.TerrainHeightMap initialMap;
         private WelpTimeToDie.Levels.TerrainFeatureState initialTerrain;
         private RectanglePlan plan, activePlan, previewPlan;
@@ -35,20 +39,6 @@ namespace WelpTimeToDie.RectanglePrototype
         private float previewTime;
         private int previewTerrainRevision = -1;
         private bool playing, showPreview = true;
-        private UIDocument document;
-        private Label status, help;
-        private Label playerHealth, enemyHealth, secondEnemyHealth, resultTitle, resultDetails;
-        private VisualElement playerHealthFill, enemyHealthFill, secondEnemyHealthFill, resultOverlay, header, footer;
-        private Button rematchButton, resetButton;
-        private Button goButton, aimLeft, aimRight;
-        private Toggle previewToggle;
-        private VisualElement movementPanel;
-        private Label movementTitle, movementReadout;
-        private MovementAimDial movementDial;
-        private VisualElement blockPanel;
-        private SliderInt blockDuration;
-        private Label blockReadout;
-        private Button blockRecommendation;
         private int recommendedBlockFrames;
 
         private bool Choosing => !playing && world != null && !world.Finished && world.Player.IsReady;
@@ -56,65 +46,43 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void OnEnable()
         {
-            if (stage == null)
+            if (stage == null || hudFont == null || !gameObject.scene.IsValid()) return;
+            hud = new ArenaHud(transform, hudFont);
+            if (terrain != null) terrain.Generated += OnMapGenerated;
+            if (!Application.IsPlaying(gameObject))
             {
-                Debug.LogError("Assign the combat stage in Main before starting playback.", this);
+                RefreshEditorHud();
                 return;
             }
-            document = GetComponent<UIDocument>();
-            if (document == null) document = gameObject.AddComponent<UIDocument>();
-            document.panelSettings = savedPanel;
-            document.visualTreeAsset = hudAsset;
-            root = document.rootVisualElement;
-            root.pickingMode = PickingMode.Ignore;
-            status = root.Q<Label>("arenaStatus"); help = root.Q<Label>("arenaHelp");
-            header = root.Q("arenaHeader");
-            footer = root.Q("arenaFooter");
-            playerHealth = root.Q<Label>("playerHealth");
-            enemyHealth = root.Q<Label>("enemyHealth");
-            secondEnemyHealth = root.Q<Label>("secondEnemyHealth");
-            playerHealthFill = root.Q("playerHealthFill");
-            enemyHealthFill = root.Q("enemyHealthFill");
-            secondEnemyHealthFill = root.Q("secondEnemyHealthFill");
-            resultOverlay = root.Q("resultOverlay");
-            resultTitle = root.Q<Label>("resultTitle");
-            resultDetails = root.Q<Label>("resultDetails");
-            rematchButton = root.Q<Button>("rematchButton");
-            rematchButton.clicked += Restart;
-            foreach (CombatMove move in new[] { CombatMove.Move, CombatMove.Punch, CombatMove.Uppercut,
-                CombatMove.Kick, CombatMove.DashKick, CombatMove.Heavy, CombatMove.Sweep, CombatMove.Backstep,
-                CombatMove.Block, CombatMove.Wait, CombatMove.Dash, CombatMove.Jump })
+
+            runtimeHud = true;
+            if (EventSystem.current == null)
             {
-                var choice = move;
-                var button = root.Q<Button>("move" + move);
-                button.clicked += () => Select(choice);
-                moves.Add(move, button);
+                var inputSystem = new GameObject("Combat HUD Input", typeof(EventSystem), typeof(InputSystemUIInputModule));
+                inputSystem.transform.SetParent(hud.Root, false);
             }
-            goButton = root.Q<Button>("goAction"); goButton.clicked += Commit;
-            previewToggle = root.Q<Toggle>("showPreview");
-            previewToggle.SetValueWithoutNotify(showPreview);
-            previewToggle.RegisterValueChangedCallback(OnPreviewChanged);
-            resetButton = root.Q<Button>("resetEncounter");
-            resetButton.clicked += Restart;
-            root.Q<Button>("pauseAction").clicked += () => paused = !paused;
-            root.Q<Button>("stepFrame").clicked += StepFrame;
-            aimLeft = root.Q<Button>("aimLeft"); aimLeft.clicked += () => Aim(-1);
-            aimRight = root.Q<Button>("aimRight"); aimRight.clicked += () => Aim(1);
-            movementPanel = root.Q("movementPanel");
-            movementTitle = movementPanel.Q<Label>("movementTitle");
-            movementReadout = movementPanel.Q<Label>("movementReadout");
-            movementDial = new MovementAimDial();
-            movementPanel.Insert(1, movementDial);
-            movementDial.AimChanged += SetMovementAim;
-            blockPanel = root.Q("blockPanel");
-            blockDuration = blockPanel.Q<SliderInt>("blockDuration");
-            blockDuration.lowValue = 1;
-            blockDuration.highValue = RectangleCombat.MaxBlockFrames;
-            blockDuration.RegisterValueChangedCallback(OnBlockDurationChanged);
-            blockReadout = blockPanel.Q<Label>("blockReadout");
-            blockRecommendation = blockPanel.Q<Button>("blockRecommendation");
-            blockRecommendation.clicked += UseRecommendedBlock;
-            if (terrain != null) terrain.Generated += RestartForNewMap;
+            foreach (var pair in hud.Moves)
+            {
+                var move = pair.Key;
+                pair.Value.onClick.AddListener(() => Select(move));
+            }
+            hud.Go.onClick.AddListener(Commit);
+            hud.Preview.onClick.AddListener(TogglePreview);
+            hud.Reset.onClick.AddListener(Restart);
+            hud.Rematch.onClick.AddListener(Restart);
+            hud.Pause.onClick.AddListener(TogglePlaybackPause);
+            hud.StepFrame.onClick.AddListener(StepFrame);
+            hud.AimLeft.onClick.AddListener(() => Aim(-1));
+            hud.AimRight.onClick.AddListener(() => Aim(1));
+            hud.Dial.AimChanged += SetMovementAim;
+            hud.BlockDuration.onValueChanged.AddListener(_ => RefreshPrediction());
+            hud.Recommendation.onClick.AddListener(UseRecommendedBlock);
+            hud.Generate.onClick.AddListener(() => { terrain?.Generate(hud.Seed.text); mapCamera?.RecenterOnPlayer(); });
+            hud.Randomize.onClick.AddListener(() => { terrain?.GenerateRandomMap(); mapCamera?.RecenterOnPlayer(); });
+            hud.Recenter.onClick.AddListener(() => mapCamera?.RecenterOnPlayer());
+
+            mapInput = mapCamera != null ? mapCamera.GetComponent<MapCameraInput>() : null;
+            if (mapInput != null) mapInput.IsPointerOverHud = hud.Contains;
             Application.wantsToQuit += FinishRunOnQuit;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.playModeStateChanged += FinishRunOnPlayModeExit;
@@ -122,11 +90,13 @@ namespace WelpTimeToDie.RectanglePrototype
             Restart("game_start");
         }
 
-        private bool IsOverHud(Vector2 screen)
+        private void RefreshEditorHud()
         {
-            if (root?.panel == null) return false;
-            var picked = root.panel.Pick(RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(screen.x, Screen.height - screen.y)));
-            return picked != null && picked != root && picked.name != "arenaRoot";
+            world = CreateStartingWorld(false);
+            selected = CombatMove.Punch;
+            direction = 1;
+            hud.BlockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
+            RefreshPrediction();
         }
 
         public void Aim(float facing)
@@ -158,7 +128,7 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 var next = world.Copy(); next.Step(); next.PlanEnemies();
                 ApplyCombatFrame(next);
-                paused = true; RefreshPrediction(); stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
+                RefreshPrediction(); stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
                 return;
             }
             if (!playing) Commit();
@@ -166,26 +136,52 @@ namespace WelpTimeToDie.RectanglePrototype
             paused = true;
             AdvancePlanFrame();
             playbackTime = 0;
-            if (playbackIndex == activePlan.Frames.Count) { playing = false; RefreshPrediction(); }
+            if (playbackIndex == activePlan.Frames.Count) FinishPlayback();
             else Render();
             stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
         }
 
         public void Restart() => Restart("reset");
 
-        private void RestartForNewMap() => Restart("map_changed");
+        private void OnMapGenerated()
+        {
+            if (runtimeHud) Restart("map_changed");
+            else RefreshEditorHud();
+        }
 
         private void Restart(string reason)
         {
             analytics.EndRun(reason);
             HidePreview();
             paused = false;
-            world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian);
+            world = CreateStartingWorld(true);
+            stage.ResetRig();
+            selected = CombatMove.Punch;
+            direction = 1;
+            movementAims[CombatMove.Dash] = Vector2.right * DefaultMovementPower;
+            movementAims[CombatMove.DashKick] = Vector2.right * DefaultMovementPower;
+            movementAims[CombatMove.Heavy] = Vector2.right * DefaultMovementPower;
+            movementAims[CombatMove.Jump] = new Vector2(0.2f, 1f).normalized * DefaultMovementPower;
+            hud.BlockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
+            playing = false;
+            activePlan = null;
+            playbackTime = 0;
+            if (Application.isPlaying) analytics.StartRun(world, reason);
+            RefreshPrediction();
+            mapCamera?.FollowPlayer(stage.PlayerFollowTarget);
+        }
+
+        private RectangleCombat CreateStartingWorld(bool restoreTerrain)
+        {
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian);
             if (terrain != null && terrain.HeightMap != null)
             {
-                if (initialMap != terrain.HeightMap)
-                { initialMap = terrain.HeightMap; initialTerrain = terrain.Features.State.Copy(); }
-                terrain.Features.RestoreCommitted(initialTerrain);
+                if (restoreTerrain)
+                {
+                    if (initialMap != terrain.HeightMap)
+                    { initialMap = terrain.HeightMap; initialTerrain = terrain.Features.State.Copy(); }
+                    terrain.Features.RestoreCommitted(initialTerrain);
+                }
                 world.Terrain = new RectangleTerrain(terrain);
                 float center = terrain.Layout.WorldBounds.center.x;
                 world.Player.X = center - 1.5f;
@@ -194,20 +190,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 world.PositionGolemPair();
             }
             else stage.SetStartingPositions(world);
-            stage.ResetRig();
-            selected = CombatMove.Punch;
-            direction = 1;
-            movementAims[CombatMove.Dash] = Vector2.right * DefaultMovementPower;
-            movementAims[CombatMove.DashKick] = Vector2.right * DefaultMovementPower;
-            movementAims[CombatMove.Heavy] = Vector2.right * DefaultMovementPower;
-            movementAims[CombatMove.Jump] = new Vector2(0.2f, 1f).normalized * DefaultMovementPower;
-            blockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
-            playing = false;
-            activePlan = null;
-            playbackTime = 0;
-            if (Application.isPlaying) analytics.StartRun(world, reason);
-            RefreshPrediction();
-            mapCamera?.FollowPlayer(stage.PlayerFollowTarget);
+            world.SetUpMapEncounter();
+            return world;
         }
 
         public void Select(CombatMove move)
@@ -217,9 +201,10 @@ namespace WelpTimeToDie.RectanglePrototype
             RefreshPrediction();
         }
 
-        private void OnPreviewChanged(ChangeEvent<bool> change)
+        private void TogglePreview()
         {
-            showPreview = change.newValue;
+            showPreview = !showPreview;
+            ArenaHud.Label(hud.Preview, showPreview ? "[x] Preview" : "[ ] Preview");
             if (!showPreview && previewPlan != null) HidePreview();
         }
 
@@ -255,11 +240,9 @@ namespace WelpTimeToDie.RectanglePrototype
             previewPlan = null;
         }
 
-        private void OnBlockDurationChanged(ChangeEvent<int> change) => RefreshPrediction();
-
         private void UseRecommendedBlock()
         {
-            if (recommendedBlockFrames > 0) blockDuration.value = recommendedBlockFrames;
+            if (recommendedBlockFrames > 0) hud.BlockDuration.value = recommendedBlockFrames;
         }
 
         private void RefreshPrediction()
@@ -273,7 +256,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             else if (selected == CombatMove.Block)
             {
-                plan = RectanglePlan.Create(world, selected, direction, 0, 1, blockDuration.value);
+                plan = RectanglePlan.Create(world, selected, direction, 0, 1, (int)hud.BlockDuration.value);
                 if (Choosing) recommendedBlockFrames = RectanglePlan.RecommendBlockDuration(world, direction);
             }
             else plan = RectanglePlan.Create(world, selected, direction);
@@ -282,7 +265,12 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void Commit()
         {
-            if (playing || world == null || plan == null) return;
+            if (playing)
+            {
+                if (paused) TogglePlaybackPause();
+                return;
+            }
+            if (world == null || plan == null) return;
             activePlan = plan;
             playbackOrigin = world;
             playing = true;
@@ -290,6 +278,21 @@ namespace WelpTimeToDie.RectanglePrototype
             playbackIndex = 0;
             playbackTime = 0;
             Render();
+        }
+
+        private void TogglePlaybackPause()
+        {
+            if (!playing) return;
+            paused = !paused;
+            Render();
+        }
+
+        private void FinishPlayback()
+        {
+            playing = paused = false;
+            activePlan = null;
+            playbackTime = 0;
+            RefreshPrediction();
         }
 
         private bool AdvancePlanFrame()
@@ -312,14 +315,15 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void Update()
         {
+            if (!runtimeHud) return;
             analytics.SendStartupEvents();
             if (world == null) return;
             var keyboard = Keyboard.current;
-            var focused = root?.focusController?.focusedElement as VisualElement;
-            if (keyboard != null && !(focused is TextField) && focused?.GetFirstAncestorOfType<TextField>() == null)
+            var focused = EventSystem.current?.currentSelectedGameObject;
+            if (keyboard != null && !hud.Seed.isFocused)
             {
                 if (keyboard.rKey.wasPressedThisFrame) { Restart(); return; }
-                if (keyboard.enterKey.wasPressedThisFrame && !(focused is TextElement)) Commit();
+                if (keyboard.enterKey.wasPressedThisFrame && (focused == null || focused.GetComponent<Button>() == null)) Commit();
             }
             if (!playing)
             {
@@ -327,7 +331,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (mouse != null && mouse.leftButton.wasPressedThisFrame && world.Player.IsReady && !world.Finished)
                 {
                     Vector2 screen = mouse.position.ReadValue();
-                    if (stage.ArenaCamera.pixelRect.Contains(screen) && !IsOverHud(screen))
+                    if (stage.ArenaCamera.pixelRect.Contains(screen) && !hud.Contains(screen))
                     {
                         Vector3 point = stage.ArenaCamera.ScreenToWorldPoint(new Vector3(screen.x, screen.y, 10));
                         if (UsesMovementAim)
@@ -351,9 +355,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 bool impact = AdvancePlanFrame();
                 if (playbackIndex == activePlan.Frames.Count)
                 {
-                    playbackTime = 0;
-                    playing = false;
-                    RefreshPrediction();
+                    FinishPlayback();
                     break;
                 }
                 else Render();
@@ -364,12 +366,13 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void LateUpdate()
         {
-            if (mapCamera == null || world == null || root?.panel == null) return;
-            Rect panel = root.worldBound;
-            if (panel.height <= 0) return;
-            float bottom = (panel.yMax - footer.worldBound.yMin + 6f) / panel.height;
-            float top = (panel.yMax - header.worldBound.yMax - 6f) / panel.height;
-            if (float.IsNaN(bottom) || float.IsNaN(top)) return;
+            if (!Application.IsPlaying(gameObject) || mapCamera == null || world == null || hud == null) return;
+            hud.Recenter.gameObject.SetActive(mapCamera.IsBrowsing);
+            float height = hud.Root.rect.height;
+            if (height <= 0) return;
+            var lowerPanel = hud.Advanced.gameObject.activeSelf ? hud.Advanced : hud.Footer;
+            float bottom = (lowerPanel.offsetMax.y + 6f) / height;
+            float top = 1f + (hud.Header.offsetMin.y - 6f) / height;
             Vector2 enemyBounds = stage.EnemyVerticalBounds;
             mapCamera.SetCombatFraming(new Vector2(Mathf.Clamp01(bottom), Mathf.Clamp01(top)),
                 new Vector2(world.Player.Y, enemyBounds.x),
@@ -387,81 +390,70 @@ namespace WelpTimeToDie.RectanglePrototype
                 : $"{enemyMove.Name} · {enemy.Remaining}f left";
         }
 
-        private static void ShowHealth(RectangleFighter fighter, Label label, VisualElement fill)
-        {
-            label.text = $"{fighter.Health} / {fighter.MaxHealth} HP";
-            fill.style.width = Length.Percent(100f * fighter.Health / fighter.MaxHealth);
-        }
-
         private WelpTimeToDie.Levels.TerrainFeatureState renderedTerrain;
         private void Render()
         {
-            var first = world.Fighters[1];
-            var second = world.Fighters[2];
-            status.text = $"{first.Name} · {EnemyIntent(first)}\n{second.Name} · {EnemyIntent(second)}";
-            status.tooltip = world.LastEvent;
-            ShowHealth(world.Player, playerHealth, playerHealthFill);
-            ShowHealth(first, enemyHealth, enemyHealthFill);
-            ShowHealth(second, secondEnemyHealth, secondEnemyHealthFill);
+            hud.ShowFighters(world.Fighters, EnemyIntent);
             RenderResult();
             bool choosing = Choosing;
-            foreach (var pair in moves)
+            foreach (var pair in hud.Moves)
             {
                 var move = RectangleCombat.Spec(world.Player, pair.Key);
                 int recharge = world.Player.Cooldowns[(int)pair.Key];
-                int duration = pair.Key == CombatMove.Block ? blockDuration.value : move.Duration;
+                int duration = pair.Key == CombatMove.Block ? (int)hud.BlockDuration.value : Mathf.Max(1, move.Duration);
                 string name = pair.Key == CombatMove.Wait ? "Wait" : move.Name;
-                pair.Value.text = recharge > 0 ? $"{name}\nRecharge {recharge}f" : $"{name}\n{duration}f";
-                pair.Value.SetEnabled(choosing && world.CanStart(0, pair.Key));
-                pair.Value.EnableInClassList("selected", selected == pair.Key);
+                ArenaHud.Label(pair.Value, recharge > 0 ? $"{name}  {recharge}f CD" : $"{name}  {duration}f");
+                pair.Value.interactable = choosing && world.CanStart(0, pair.Key);
+                ArenaHud.Selected(pair.Value, selected == pair.Key);
             }
-            goButton.text = !world.Player.IsReady && !world.Finished ? "Continue  ›" : "Execute move  ›";
-            goButton.SetEnabled(!playing && plan != null);
-            string moveName = plan?.MoveName ?? RectangleCombat.Spec(world.Player, selected).Name;
-            string aim = direction < 0 ? "left" : "right";
-            string choice = UsesMovementAim ? moveName : selected == CombatMove.Backstep
-                ? $"Backstep {(direction < 0 ? "right" : "left")} · face {aim}"
-                : $"{moveName} · aim {aim}";
-            help.text = world.Finished ? "Reset to try again."
-                : playing ? "Resolving your move..."
-                : plan == null ? $"{moveName} is unavailable. Check its cooldown or ground requirement."
-                : $"{(choosing ? choice : moveName)}. {plan.Summary}";
-            aimLeft.SetEnabled(choosing);
-            aimRight.SetEnabled(choosing);
+            ArenaHud.Label(hud.Go, paused ? "Resume >" : !world.Player.IsReady && !world.Finished ? "Continue >" : "Execute move >");
+            hud.Go.interactable = playing ? paused : plan != null;
+            ArenaHud.Label(hud.Pause, paused ? "Resume" : "Pause");
+            hud.Pause.interactable = playing;
+            hud.Feedback.text = playing ? (paused ? "Playback paused" : "Resolving move")
+                : choosing && plan == null ? "Choose an available move" : string.Empty;
+            hud.AimLeft.interactable = hud.AimRight.interactable = choosing;
             bool showBlock = selected == CombatMove.Block && !world.Finished;
-            blockPanel.EnableInClassList("hidden", !showBlock);
-            blockPanel.SetEnabled(choosing);
+            hud.Block.SetActive(showBlock);
+            hud.BlockDuration.interactable = choosing;
             if (showBlock)
             {
-                int duration = blockDuration.value;
-                blockReadout.text = $"{duration}f guard · {RectangleCombat.BlockRecharge(duration)}f recharge";
-                blockRecommendation.text = recommendedBlockFrames > 0 ? $"Use recommended {recommendedBlockFrames}f"
-                    : world.Player.Cooldowns[(int)CombatMove.Block] > 0 ? "Block is recharging"
-                    : "No blockable hit forecast";
-                blockRecommendation.SetEnabled(recommendedBlockFrames > 0);
+                int duration = (int)hud.BlockDuration.value;
+                hud.BlockReadout.text = $"{duration}f guard / {RectangleCombat.BlockRecharge(duration)}f recharge";
+                ArenaHud.Label(hud.Recommendation, recommendedBlockFrames > 0 ? $"Use recommended {recommendedBlockFrames}f"
+                    : world.Player.Cooldowns[(int)CombatMove.Block] > 0 ? "Block is recharging" : "No blockable hit forecast");
+                hud.Recommendation.interactable = choosing && recommendedBlockFrames > 0;
             }
-            movementPanel.EnableInClassList("hidden", !UsesMovementAim || world.Finished);
-            movementPanel.SetEnabled(choosing && plan != null);
+
+            hud.Movement.SetActive(UsesMovementAim && !world.Finished);
+            hud.Dial.Interactable = choosing && plan != null;
             float facing = direction;
             bool horizontalAim = true;
             if (UsesMovementAim)
             {
-                Vector2 aimVector = movementAims[selected];
-                Vector2 unit = aimVector.normalized;
+                Vector2 aim = movementAims[selected];
+                Vector2 unit = aim.normalized;
                 facing = Mathf.Abs(unit.x) > 0.01f ? Mathf.Sign(unit.x) : world.Player.Facing;
                 horizontalAim = Mathf.Abs(unit.y) < 0.01f;
                 int degrees = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(unit.y, unit.x) * Mathf.Rad2Deg, 360f)) % 360;
-                movementTitle.text = RectangleCombat.Spec(world.Player, selected).Name;
-                movementReadout.text = $"{degrees}°  ·  {Mathf.RoundToInt(aimVector.magnitude * 100f)}% power";
-                movementDial.SetAim(aimVector);
+                hud.MovementTitle.text = RectangleCombat.Spec(world.Player, selected).Name;
+                hud.MovementReadout.text = $"{degrees}° / {Mathf.RoundToInt(aim.magnitude * 100f)}% power";
+                hud.Dial.SetAim(aim);
             }
-            aimLeft.EnableInClassList("selected", horizontalAim && facing < 0);
-            aimRight.EnableInClassList("selected", horizontalAim && facing > 0);
+            ArenaHud.Selected(hud.AimLeft, horizontalAim && facing < 0);
+            ArenaHud.Selected(hud.AimRight, horizontalAim && facing > 0);
+            hud.FrameCount.text = $"Frame {world.Frame} / {RectangleCombat.FramesPerSecond} Hz combat";
+            hud.Generate.interactable = hud.Randomize.interactable = !playing;
+            hud.Recenter.gameObject.SetActive(mapCamera != null && mapCamera.IsBrowsing);
+            if (terrain != null && displayedSeed != terrain.CurrentSeed)
+            {
+                displayedSeed = terrain.CurrentSeed;
+                hud.MapInfo.text = $"{terrain.Settings.WidthInBlocks} x {terrain.Settings.HeightInBlocks} blocks  |  Current seed {displayedSeed}";
+                hud.Seed.SetTextWithoutNotify(displayedSeed);
+            }
+            if (!Application.IsPlaying(gameObject)) return;
             RectangleCombat nextVisual = playing && playbackIndex < activePlan.Frames.Count
                 ? activePlan.Frames[playbackIndex] : null;
-            root.Q<Label>("frameCount").text = $"Frame {world.Frame} · {RectangleCombat.FramesPerSecond} Hz combat";
-            root.Q<Button>("generateMap").SetEnabled(!playing);
-            root.Q<Button>("randomizeMap").SetEnabled(!playing);
             if (terrain != null && world.Terrain != null && renderedTerrain != world.Terrain.State)
             {
                 terrain.Features.RestoreCommitted(world.Terrain.State);
@@ -476,23 +468,22 @@ namespace WelpTimeToDie.RectanglePrototype
         private void RenderResult()
         {
             bool finished = world.Finished && !playing;
-            if (finished == !resultOverlay.ClassListContains("hidden")) return;
-
-            resultOverlay.EnableInClassList("hidden", !finished);
-            header.SetEnabled(!finished);
-            footer.SetEnabled(!finished);
+            if (finished == hud.Result.activeSelf) return;
+            hud.Result.SetActive(finished);
             if (!finished)
             {
-                rematchButton.Blur();
+                if (EventSystem.current?.currentSelectedGameObject == hud.Rematch.gameObject)
+                    EventSystem.current.SetSelectedGameObject(null);
                 return;
             }
 
-            resultOverlay.EnableInClassList("result-loss", world.Lost);
-            resultTitle.text = world.Lost ? "You Lose" : "You Win";
-            resultDetails.text = world.Lost
-                ? world.Won ? "You and both golems fell." : "The golems won this round."
+            hud.ResultTitle.text = world.Lost ? "You Lose" : "You Win";
+            hud.ResultTitle.color = world.Lost ? new Color32(255, 192, 117, 255) : new Color32(116, 228, 246, 255);
+            hud.ResultDetails.text = world.Lost
+                ? "You fell before completing the run."
+                : world.HasFinishPoint ? $"You reached the exit with {world.Player.Health} HP."
                 : $"Both golems fell. You finished with {world.Player.Health} HP.";
-            rematchButton.Focus();
+            hud.Rematch.Select();
         }
 
         private bool FinishRunOnQuit()
@@ -514,17 +505,19 @@ namespace WelpTimeToDie.RectanglePrototype
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.playModeStateChanged -= FinishRunOnPlayModeExit;
 #endif
-            analytics.EndRun("arena_closed");
+            if (mapInput != null) mapInput.IsPointerOverHud = null;
+            if (terrain != null) terrain.Generated -= OnMapGenerated;
+            if (runtimeHud)
+            {
+                analytics.EndRun("arena_closed");
+                HidePreview();
+            }
+            runtimeHud = false;
             playing = false;
-            if (rematchButton != null) rematchButton.clicked -= Restart;
-            if (resetButton != null) resetButton.clicked -= Restart;
-            previewToggle?.UnregisterValueChangedCallback(OnPreviewChanged);
-            if (movementDial != null) movementDial.AimChanged -= SetMovementAim;
-            blockDuration?.UnregisterValueChangedCallback(OnBlockDurationChanged);
-            if (blockRecommendation != null) blockRecommendation.clicked -= UseRecommendedBlock;
-            moves.Clear();
-            if (terrain != null) terrain.Generated -= RestartForNewMap;
-            HidePreview();
+            displayedSeed = null;
+            world = null;
+            hud?.Dispose();
+            hud = null;
         }
     }
 }

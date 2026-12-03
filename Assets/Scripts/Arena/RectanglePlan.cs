@@ -39,15 +39,17 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (simulation.Player.IsReady || simulation.Finished) break;
             }
             float dealt = 0;
-            for (int i = 1; i < live.Fighters.Count; i++)
-                dealt += live.Fighters[i].Health - simulation.Fighters[i].Health;
+            for (int i = 1; i < simulation.Fighters.Count; i++)
+                dealt += (i < live.Fighters.Count ? live.Fighters[i].Health : simulation.Fighters[i].MaxHealth) -
+                    simulation.Fighters[i].Health;
             float taken = live.Player.Health - simulation.Player.Health;
-            bool multipleEnemies = live.Fighters.Count > 2;
-            bool golemPair = live.Fighters.Count == 3 && live.Fighters[1].IsGolem && live.Fighters[2].IsGolem;
+            bool multipleEnemies = simulation.Fighters.Count > 2;
+            bool golemPair = simulation.Fighters.Count == 3 && live.Fighters[1].IsGolem && live.Fighters[2].IsGolem;
             string enemyDamage = golemPair ? $"golems lose {dealt} HP total"
                 : multipleEnemies ? $"enemies lose {dealt} HP total" : $"enemy loses {dealt} HP";
             if (simulation.Lost) plan.Summary = "You would die. Try another move.";
-            else if (simulation.Won) plan.Summary = golemPair ? "Both golems defeated. You win."
+            else if (simulation.Won) plan.Summary = simulation.HasFinishPoint ? "You reach the exit. You win."
+                : golemPair ? "Both golems defeated. You win."
                 : multipleEnemies ? "All enemies defeated. You win." : "Enemy defeated. You win.";
             else if (dealt > 0 && taken > 0) plan.Summary = $"Trade hits: {enemyDamage}. You lose {taken} HP.";
             else if (dealt > 0) plan.Summary = $"Attack hits: {enemyDamage}. You take no damage.";

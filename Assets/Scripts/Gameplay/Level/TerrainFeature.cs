@@ -13,6 +13,8 @@ namespace WelpTimeToDie.Levels
         public Vector2 Entrance { get; }
         public Vector2 Exit { get; }
         public Rect Surface { get; }
+        public Rect PitSpikes { get; }
+        public const float SpikeHeight = 0.5f;
         public int PassageHeight { get; }
         public Vector2 EntranceRevealPoint { get; }
         public Vector2 ExitRevealPoint { get; }
@@ -26,6 +28,12 @@ namespace WelpTimeToDie.Levels
             Entrance = entrance;
             Exit = exit;
             Surface = surface;
+            if (kind == TerrainFeatureKind.CollapsingFloor && Cells.Count > 0)
+            {
+                int bottom = Cells[0].y;
+                foreach (var cell in Cells) bottom = Mathf.Min(bottom, cell.y);
+                PitSpikes = new Rect(surface.xMin, bottom, surface.width, SpikeHeight);
+            }
             PassageHeight = passageHeight;
             EntranceRevealPoint = entranceRevealPoint ?? entrance;
             ExitRevealPoint = exitRevealPoint ?? exit;

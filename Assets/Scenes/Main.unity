@@ -985,7 +985,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bfd6b754c68be814c9638683251e3dff, type: 3}
   m_Name: 
   m_EditorClassIdentifier: WelpTimeToDie.Gameplay::WelpTimeToDie.Cameras.MapCameraInput
-  hud: {fileID: 1687914098}
 --- !u!1001 &549499230
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1838,8 +1837,6 @@ GameObject:
   - component: {fileID: 1687914101}
   - component: {fileID: 1687914100}
   - component: {fileID: 1687914099}
-  - component: {fileID: 1687914098}
-  - component: {fileID: 1687914097}
   m_Layer: 0
   m_Name: Arena Combat
   m_TagString: Untagged
@@ -1847,43 +1844,6 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1687914097
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1687914096}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f5f8aa3fb0824844c8b965a6430f6e1d, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: WelpTimeToDie.Gameplay::WelpTimeToDie.UI.MapHudPresenter
-  mapCamera: {fileID: 491362263}
-  terrain: {fileID: 166107728}
---- !u!114 &1687914098
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1687914096}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 19102, guid: 0000000000000000e000000000000000, type: 0}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.dll::UnityEngine.UIElements.UIDocument
-  m_PanelSettings: {fileID: 11400000, guid: 49b4034d6f09e07479c6433557745d37, type: 2}
-  m_ParentUI: {fileID: 0}
-  sourceAsset: {fileID: 9197481963319205126, guid: 20221e797bd806b42bdaa25be10f1281, type: 3}
-  m_SortingOrder: 0
-  m_Position: 0
-  m_WorldSpaceSizeMode: 1
-  m_WorldSpaceWidth: 1920
-  m_WorldSpaceHeight: 1080
-  m_PivotReferenceSize: 0
-  m_Pivot: 0
-  m_WorldSpaceCollider: {fileID: 0}
 --- !u!114 &1687914099
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1897,8 +1857,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: WelpTimeToDie.RectanglePrototype::WelpTimeToDie.RectanglePrototype.RectangleArena
   stage: {fileID: 1687914100}
-  hudAsset: {fileID: 9197481963319205126, guid: 20221e797bd806b42bdaa25be10f1281, type: 3}
-  savedPanel: {fileID: 11400000, guid: 49b4034d6f09e07479c6433557745d37, type: 2}
+  hudFont: {fileID: 12800000, guid: 710a145e91c04faf91c336f8e50ec6bb, type: 3}
   terrain: {fileID: 166107728}
   mapCamera: {fileID: 491362263}
 --- !u!114 &1687914100
@@ -1918,6 +1877,9 @@ MonoBehaviour:
   enemyBody: {fileID: 302241578}
   enemyGolem: {fileID: 618489325}
   playerAnimator: {fileID: 549499232}
+  shieldGoblin: {fileID: -8653719598885068355, guid: c4bccea1149d5b34391216072ee03348, type: 3}
+  spearGoblin: {fileID: -8653719598885068355, guid: 3f7fde3b96e6d4440816b0a034a78ead, type: 3}
+  axeGoblin: {fileID: -8653719598885068355, guid: c77327cbb22b68f44ad1e6b4a0ca19b5, type: 3}
   useMapCamera: 1
 --- !u!4 &1687914101
 Transform:

@@ -10,13 +10,14 @@ namespace WelpTimeToDie.Levels
         private TerrainTilemapRenderer ground;
         private TerrainHeightMap map;
         private BoundsInt bounds;
-        private Tilemap background, preview, scenery;
-        private Tile backgroundTile;
+        private Tilemap background, preview, scenery, spikes;
+        private Tile backgroundTile, spikeTile;
         private BoundsInt sceneryCoverage;
 
         public void Initialize(TerrainTilemapRenderer source, TerrainHeightMap heightMap, BoundsInt cells, TerrainFeatureSettings settings)
         {
             ground = source; map = heightMap; bounds = cells;
+            committed = null;
             if (scenery != null) scenery.ClearAllTiles();
             sceneryCoverage = cells;
             if (source.ExtendSceneryToCamera && scenery == null)
@@ -25,7 +26,9 @@ namespace WelpTimeToDie.Levels
             }
             if (background == null) background = CreateLayer("Terrain Background", -2);
             if (preview == null) preview = CreateLayer("Future Terrain (visual only)", 1);
+            if (spikes == null) spikes = CreateLayer("Pit Spikes", 2);
             preview.ClearAllTiles();
+            spikes.ClearAllTiles();
             background.ClearAllTiles();
             if (settings.undergroundBackgroundTile != null)
                 RenderUndergroundBackground(settings);
@@ -105,6 +108,7 @@ namespace WelpTimeToDie.Levels
 
         public void RenderCommitted(TerrainFeatureState state)
         {
+            committed = state;
             // Keep temporary tile assets out of authored scene data when using Generate's context menu.
             if (!Application.isPlaying) { RenderPreview(state); return; }
             ground.Tilemap.SetTilesBlock(bounds, ground.BuildTiles(map, state));
@@ -116,11 +120,55 @@ namespace WelpTimeToDie.Levels
             preview.SetTilesBlock(bounds, ground.BuildTiles(map, state));
             preview.GetComponent<TilemapRenderer>().enabled = true;
             if (Application.isPlaying) ground.GetComponent<TilemapRenderer>().enabled = false;
+            RenderSpikes(state);
         }
         public void ClearPreview()
         {
             if (preview != null) preview.GetComponent<TilemapRenderer>().enabled = false;
             if (ground != null) ground.GetComponent<TilemapRenderer>().enabled = true;
+            if (committed != null) RenderSpikes(committed);
+        }
+
+        private TerrainFeatureState committed;
+
+        private void RenderSpikes(TerrainFeatureState state)
+        {
+            spikes.ClearAllTiles();
+            for (int i = 0; i < state.Features.Count; i++)
+            {
+                Rect pit = state.Features[i].PitSpikes;
+                if (!state.IsOpen(i) || pit.width <= 0) continue;
+                if (spikeTile == null) CreateSpikeTile();
+                for (int x = (int)pit.xMin; x < pit.xMax; x++)
+                    spikes.SetTile(bounds.min + new Vector3Int(x, (int)pit.yMin), spikeTile);
+            }
+        }
+
+        private void CreateSpikeTile()
+        {
+            const int pixels = 16;
+            var texture = new Texture2D(pixels, pixels, TextureFormat.RGBA32, false)
+                { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+            var colors = new Color32[pixels * pixels];
+            for (int y = 0; y < pixels * TerrainFeature.SpikeHeight; y++)
+            {
+                int inset = y / 2;
+                for (int x = 0; x < pixels; x++)
+                {
+                    int tooth = x % 8;
+                    if (tooth < inset || tooth >= 8 - inset) continue;
+                    colors[x + y * pixels] = y == 0 ? new Color32(65, 38, 47, 255)
+                        : tooth < 4 ? new Color32(224, 203, 187, 255) : new Color32(153, 85, 75, 255);
+                }
+            }
+            texture.SetPixels32(colors);
+            texture.Apply(false, true);
+            var sprite = Sprite.Create(texture, new Rect(0, 0, pixels, pixels), Vector2.one * 0.5f, pixels);
+            sprite.hideFlags = HideFlags.DontSave;
+            spikeTile = ScriptableObject.CreateInstance<Tile>();
+            spikeTile.hideFlags = HideFlags.DontSave;
+            spikeTile.sprite = sprite;
+            spikeTile.colliderType = Tile.ColliderType.None;
         }
         private Tilemap CreateLayer(string name, int orderOffset)
         {
@@ -145,6 +193,13 @@ namespace WelpTimeToDie.Levels
             Release(background != null ? background.gameObject : null);
             Release(preview != null ? preview.gameObject : null);
             Release(scenery != null ? scenery.gameObject : null);
+            Release(spikes != null ? spikes.gameObject : null);
+            if (spikeTile != null)
+            {
+                Release(spikeTile.sprite.texture);
+                Release(spikeTile.sprite);
+                Release(spikeTile);
+            }
             Release(backgroundTile);
         }
         private static void Release(Object item)
