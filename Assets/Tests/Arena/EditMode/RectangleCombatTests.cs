@@ -520,12 +520,107 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
         }
 
         [Test]
+        public void CharmForecastStopsAimingSideGolemThroughTheNextAction()
+        {
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Wizard, stunSeed: 1);
+            var target = world.Fighters[1];
+            target.Move = CombatMove.CoreLaser;
+            target.Elapsed = 0;
+            target.VelocityX = 0;
+            world.Fighters[2].Stun = 40;
+
+            var charm = RectanglePlan.Create(world, CombatMove.Charm, 1);
+            var charmedWorld = charm.Frames[charm.Frames.Count - 1];
+            Assert.That(target.Charmed, Is.False);
+            Assert.That(charm.Frames[0].Fighters[1].Move, Is.EqualTo(CombatMove.None));
+            Assert.That(charm.Summary, Does.Contain("Golem 1's action is cancelled"));
+            Assert.That(charmedWorld.Fighters[1].Charmed, Is.True);
+            Assert.That(charmedWorld.Fighters[2].Charmed, Is.False);
+            Assert.That(charmedWorld.Fighters[1].Health, Is.EqualTo(target.Health));
+
+            var next = RectanglePlan.Create(charmedWorld, CombatMove.Block, 1);
+            float charmedX = charmedWorld.Fighters[1].X;
+            foreach (var frame in next.Frames)
+                Assert.That(frame.Fighters[1].X, Is.EqualTo(charmedX).Within(0.001f));
+            var released = next.Frames[next.Frames.Count - 1].Fighters[1];
+            Assert.That(released.Charmed, Is.False);
+            Assert.That(released.Stun, Is.Zero);
+        }
+
+        [Test]
+        public void MagicHitDamagesAndPushesBackBothGolemsAtCloseRange()
+        {
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Wizard, stunSeed: 1);
+            float center = world.Player.X;
+            for (int i = 1; i < world.Fighters.Count; i++)
+            {
+                var golem = world.Fighters[i];
+                golem.X = center + (i == 1 ? 1.5f : -1.5f);
+                golem.Move = CombatMove.Punch;
+                golem.Elapsed = 0;
+            }
+
+            var plan = RectanglePlan.Create(world, CombatMove.MagicHit, 1);
+            var impact = plan.Frames[0];
+            Assert.That(impact.Player.Health, Is.EqualTo(world.Player.Health));
+            for (int i = 1; i < world.Fighters.Count; i++)
+            {
+                Assert.That(impact.Fighters[i].Health, Is.EqualTo(world.Fighters[i].Health - 5));
+                Assert.That(impact.Fighters[i].Move, Is.EqualTo(CombatMove.None));
+                Assert.That(impact.Fighters[i].Stun, Is.Positive);
+                Assert.That((impact.Fighters[i].X - center) * impact.Fighters[i].VelocityX, Is.Positive);
+            }
+        }
+
+        [Test]
+        public void ArcaneWardAbsorbsBothSidesAndBlinkEscapesTheSameFlank()
+        {
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Wizard, stunSeed: 1);
+            for (int i = 1; i < world.Fighters.Count; i++)
+            {
+                var golem = world.Fighters[i];
+                golem.X = world.Player.X + (i == 1 ? 1.5f : -1.5f);
+                golem.Facing = i == 1 ? -1 : 1;
+                golem.Move = CombatMove.Punch;
+                golem.Elapsed = RectangleCombat.Spec(golem, CombatMove.Punch).Startup - 1;
+            }
+
+            var wait = RectanglePlan.Create(world, CombatMove.Wait, 1);
+            var ward = RectanglePlan.Create(world, CombatMove.Block, 1);
+            var blink = RectanglePlan.Create(world, CombatMove.Backstep, 1);
+            Assert.That(wait.Frames[0].Player.Health, Is.LessThan(world.Player.Health));
+            Assert.That(ward.Frames[0].Player.Health, Is.EqualTo(world.Player.Health));
+            Assert.That(ward.Summary, Does.Contain("Arcane Ward absorbs"));
+            Assert.That(blink.Frames[blink.Frames.Count - 1].Player.Health, Is.EqualTo(world.Player.Health));
+        }
+
+        [Test]
+        public void FlyUpEvadesAnIncomingHitAndIsExclusiveToWizard()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Wizard, golemEncounter: true);
+            world.Fighters[1].Stun = 30;
+            world.Projectiles.Add(new RectangleProjectile
+            {
+                Owner = 1, X = world.Player.X + 1.2f, Y = world.Player.Y + 1.25f, VelocityX = -24,
+                Spec = new MoveSpec("Test projectile", 0, 1, damage: 3)
+            });
+            var wait = RectanglePlan.Create(world, CombatMove.Wait, 1);
+            var flight = RectanglePlan.Create(world, CombatMove.FlyUp, 1);
+            Assert.That(wait.Frames[0].Player.Health, Is.LessThan(world.Player.Health));
+            Assert.That(flight.Frames[0].Player.Health, Is.EqualTo(world.Player.Health));
+            Assert.That(flight.Frames[0].Player.Y, Is.GreaterThan(world.Player.Y));
+            world.Player.Y += 1;
+            Assert.That(world.CanStart(0, CombatMove.FlyUp), Is.True);
+            Assert.That(RectangleCombat.CreateBasic(FighterClass.Barbarian).CanStart(0, CombatMove.FlyUp), Is.False);
+        }
+
+        [Test]
         public void ProjectileHasChargeTimeAndTravelTimeAndCopyOwnsItsShots()
         {
             var world = RectangleCombat.Create(FighterClass.Wizard);
             world.Fighters[1].X = 16;
             world.Start(0, CombatMove.Special, 1, 0);
-            Advance(world, 5);
+            Advance(world, RectangleCombat.Spec(world.Player, CombatMove.Special).Startup - 1);
             Assert.That(world.Projectiles, Is.Empty);
             world.Step();
             Assert.That(world.Projectiles.Count, Is.EqualTo(1));
@@ -636,7 +731,6 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             world.PlanEnemies();
             Assert.That(spear.Move, Is.Not.EqualTo(CombatMove.ThrowWeapon));
             Assert.That(axe.Move, Is.Not.EqualTo(CombatMove.ThrowWeapon));
-            // Keep the attackers in throwing range while the first-sight delay elapses.
             spear.Move = axe.Move = CombatMove.None;
             spear.Stun = axe.Stun = 18;
             Advance(world, 17);

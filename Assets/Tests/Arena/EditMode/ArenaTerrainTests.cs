@@ -98,6 +98,28 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             Assert.That(terrain.ClearStrike(new RectangleFighter {X=2,Y=2}, new RectangleFighter {X=4.8f,Y=2}), Is.False);
         }
         [Test]
+        public void WizardCanLandFireballAboveTheOldArenaHeightOnRaisedTerrain()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Wizard, golemEncounter: true, stunSeed: 1);
+            var heights = new int[80];
+            for (int i = 0; i < heights.Length; i++) heights[i] = i >= 47 ? 16 : 15;
+            world.Terrain = Terrain(heights);
+            world.Player.X = 42;
+            world.Player.Y = world.Terrain.Surface(world.Player.X);
+            world.Player.TerrainGrounded = true;
+            var golem = world.Fighters[1];
+            golem.X = 48;
+            golem.Y = world.Terrain.Surface(golem.X);
+            golem.TerrainGrounded = true;
+            golem.Stun = 30;
+
+            var fireball = RectanglePlan.Create(world, CombatMove.Special, 1);
+            var result = fireball.Frames[fireball.Frames.Count - 1];
+            Assert.That(result.Fighters[1].Health, Is.EqualTo(golem.Health - 6));
+            Assert.That(result.Player.Health, Is.EqualTo(world.Player.Health));
+        }
+
+        [Test]
         public void SeededRehearsalMatchesEveryCommittedFighterAndTerrainFrame()
         {
             foreach (var seed in new[] { "merge-a", "merge-b", "merge-c", "merge-d" })

@@ -155,4 +155,8 @@
 .result-card Button.rematch-button { flex-grow: 0; margin: 0; }
 .result-loss .result-card { border-top-color: var(--amber); }
 .result-loss .result-title { color: var(--amber); }
+.class-title { margin: 0 0 16px; font-size: 28px; -unity-font-style: bold; }
+.class-choices { align-self: stretch; }
+.result-card Button.class-choice { flex-grow: 1; min-height: 46px; font-size: 16px; }
+.result-card Button.wizard-choice { color: rgb(220, 191, 255); border-color: rgb(138, 90, 201); }
 .hidden { display: none; }

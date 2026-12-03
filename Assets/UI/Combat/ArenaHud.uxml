@@ -41,19 +41,23 @@
     </ui:VisualElement>
     <ui:VisualElement name="arenaFooter" class="arena-footer">
       <ui:VisualElement class="arena-row move-row">
-        <ui:Label text="STRIKE" class="eyebrow group-label" />
+        <ui:Label name="strikeHeading" text="STRIKE" class="eyebrow group-label" />
         <ui:Button name="movePunch" text="Punch" tooltip="1-frame startup. Fast interrupt." />
         <ui:Button name="moveUppercut" text="Uppercut" tooltip="2-frame startup. Launches the target." />
         <ui:Button name="moveKick" text="Kick" tooltip="3-frame startup. Long reach and knockback." />
         <ui:Button name="moveDashKick" text="Dash kick" tooltip="4-frame startup. Aim the rush with the movement dial." />
         <ui:Button name="moveSweep" text="Sweep" tooltip="2-frame startup. Hits grounded enemies, with a 25% chance to stun for 11 frames. Grounded only." />
         <ui:Button name="moveHeavy" text="Heavy strike" tooltip="Aim the dash with the movement dial. Strikes after 5 frames for 4 damage." />
+        <ui:Button name="moveMagicHit" text="Magic Hit" tooltip="Deal 5 damage, knock back, and stun nearby Golems on both sides." class="hidden" />
+        <ui:Button name="moveCharm" text="Charm" tooltip="Immediately interrupt one Golem and stop it from acting through your next move. Prefers your aim side." class="hidden" />
+        <ui:Button name="moveSpecial" text="Fireball" tooltip="Deal 6 damage with a projectile aimed at a visible Golem on the chosen side." class="hidden" />
       </ui:VisualElement>
       <ui:VisualElement class="arena-row move-row mobility-row">
         <ui:Label text="TACTICS" class="eyebrow group-label" />
         <ui:Button name="moveMove" text="Step" tooltip="Step for 8 combat frames. Steps up one-block slopes." />
         <ui:Button name="moveDash" text="Dash" tooltip="6 frames. Use the movement dial to set direction and power." />
         <ui:Button name="moveJump" text="Jump" tooltip="12 frames. Aim with the movement dial. Can be used in the air when recharged." />
+        <ui:Button name="moveFlyUp" text="Fly Up" tooltip="Rise and evade incoming attacks. Can also be used in midair." class="hidden" />
         <ui:Button name="moveBackstep" text="Backstep" tooltip="Retreat opposite your aim without turning around. Grounded only." />
         <ui:Button name="moveBlock" text="Block" tooltip="Reduce frontal damage by 75%. Set the duration in the top-right panel." />
         <ui:Button name="moveWait" text="Wait" tooltip="Advance one combat tick with no recovery or recharge." />
@@ -85,6 +89,15 @@
           </ui:VisualElement>
         </ui:ScrollView>
       </ui:Foldout>
+    </ui:VisualElement>
+    <ui:VisualElement name="classOverlay" class="result-overlay">
+      <ui:VisualElement class="result-card">
+        <ui:Label text="Choose your fighter" class="class-title" />
+        <ui:VisualElement class="arena-row class-choices">
+          <ui:Button name="chooseMelee" text="Melee" class="class-choice" />
+          <ui:Button name="chooseWizard" text="Wizard" class="class-choice wizard-choice" />
+        </ui:VisualElement>
+      </ui:VisualElement>
     </ui:VisualElement>
     <ui:VisualElement name="resultOverlay" class="result-overlay hidden">
       <ui:VisualElement class="result-card">

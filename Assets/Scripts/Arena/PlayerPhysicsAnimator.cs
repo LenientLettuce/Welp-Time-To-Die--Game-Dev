@@ -58,6 +58,10 @@ namespace WelpTimeToDie.RectanglePrototype
         private const float VelocitySmoothing = 0.12f; 
         private static readonly Color HurtTint = new Color(1f, 0.55f, 0.55f);
         private static readonly Color DeadTint = new Color(0.5f, 0.5f, 0.55f);
+        internal static readonly Color WizardTint = new Color(0.75f, 0.42f, 1f);
+        private Material wizardMaterial;
+        private Material[] originalMaterials;
+        private bool wizardAppearance;
         private const int BoneCount = 13;
         
         [Header("Torso & Head")]
@@ -135,10 +139,36 @@ namespace WelpTimeToDie.RectanglePrototype
             wasAlive = fighter.IsAlive;
             lastFrame = frame;
 
-            Color tint = !fighter.IsAlive ? DeadTint : fighter.HurtFlash > 0 ? HurtTint : Color.white;
+            bool wizard = fighter.Class == FighterClass.Wizard;
+            SetWizardAppearance(wizard);
+            Color tint = wizard
+                ? (!fighter.IsAlive ? WizardTint * new Color(0.55f, 0.55f, 0.55f) :
+                    fighter.HurtFlash > 0 ? Color.Lerp(WizardTint, Color.white, 0.55f) : WizardTint)
+                : (!fighter.IsAlive ? DeadTint : fighter.HurtFlash > 0 ? HurtTint : Color.white);
             if (preview) tint.a = 0.65f;
             foreach (var part in parts) if (part != null) part.color = tint;
             if (goblinWeapon != null) goblinWeapon.gameObject.SetActive(fighter.HasWeapon(frame));
+        }
+
+        private void SetWizardAppearance(bool wizard)
+        {
+            if (wizardAppearance == wizard) return;
+            if (wizard && wizardMaterial == null)
+            {
+                var shader = Resources.Load<Shader>("CombatGhost");
+                if (shader == null) return;
+                wizardMaterial = new Material(shader) { hideFlags = HideFlags.DontSave };
+                originalMaterials = new Material[parts.Length];
+                for (int i = 0; i < parts.Length; i++) originalMaterials[i] = parts[i].sharedMaterial;
+            }
+            wizardAppearance = wizard;
+            for (int i = 0; i < parts.Length; i++)
+                parts[i].sharedMaterial = wizard ? wizardMaterial : originalMaterials[i];
+        }
+
+        private void OnDestroy()
+        {
+            if (wizardMaterial != null) Destroy(wizardMaterial);
         }
 
         public void Simulate(float deltaTime)
@@ -306,6 +336,20 @@ namespace WelpTimeToDie.RectanglePrototype
             int e = f.Elapsed;
             switch (f.Move)
             {
+                case CombatMove.MagicHit:
+                    return Strike(e, spec,
+                        new Pose(-5, -8, -8, 40, 125, 35, 120, 10, -15, 0, -10, 15, 0, -0.04f, 1),
+                        new Pose(8, 10, 10, 95, 30, 85, 25, 14, -12, 0, -14, 12, 0, 0.02f, 1.8f),
+                        idle);
+                case CombatMove.Charm:
+                    return Strike(e, spec,
+                        new Pose(-14, -5, -5, 135, 155, 125, 145, 5, -5, 0, -5, 5, 0, 0, 1),
+                        new Pose(-8, -3, -3, 120, 25, 75, 135, 5, -5, 0, -5, 5, 0, 0.04f, 1.5f),
+                        idle);
+                case CombatMove.FlyUp:
+                    float spread = Mathf.Sin(e / (float)spec.Duration * Mathf.PI);
+                    return new Pose(-12, -4, -4, 105 + 45 * spread, 70, -65 - 45 * spread, -40,
+                        -15, -25, 15, -35, -45, 20, 0.04f, 1.3f);
                 case CombatMove.Move:
                     {
                         float phase = e / (float)Mathf.Max(1, spec.Duration) * 2 * Mathf.PI;

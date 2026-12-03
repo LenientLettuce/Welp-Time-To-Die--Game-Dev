@@ -230,7 +230,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private static Pose PoseFor(RectangleFighter f)
         {
             var idle = new Pose(0, 0, 8, -4, 0, 1);
-            if (f.Stun > 0)
+            if (f.Stun > 0 || f.Charmed)
             {
                 float wobble = f.Stun % 2 == 0 ? 6 : -6;
                 return new Pose(-10 + wobble, -25, -15, -20, -0.06f, 0.35f);

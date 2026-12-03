@@ -180,6 +180,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public void Draw(RectangleCombat world, float aimDirection = 0, RectangleCombat framing = null, RectangleCombat next = null, float blend = 0)
         {
             used = 0;
+            Color playerColor = world.Player.Class == FighterClass.Wizard ? PlayerPhysicsAnimator.WizardTint : Blue;
             
             // Draw Player or Physics Rig
             if (playerAnimator != null)
@@ -189,12 +190,12 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.Y = Mathf.Lerp(fighter.Y, next?.Player.Y ?? fighter.Y, blend);
                 if (aimDirection != 0) fighter.Facing = aimDirection < 0 ? -1 : 1;
                 playerAnimator.Show(fighter, world.Frame, false);
-                DrawHealthBar(fighter.X, fighter.Y + fighter.BodyHeight, fighter, Blue);
+                DrawHealthBar(fighter.X, fighter.Y + fighter.BodyHeight, fighter, playerColor);
                 playerBody.enabled = false;
             }
             else 
             {
-                DrawBody(playerBody, world.Player, next?.Player, blend, Blue, aimDirection);
+                DrawBody(playerBody, world.Player, next?.Player, blend, playerColor, aimDirection);
             }
 
             EnsureSecondGolem(world.Fighters.Count);
@@ -239,7 +240,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 : new Vector2(enemyFeet, enemyTop);
 
             aimMarker = aimDirection != 0 && world.Player.IsAlive
-                ? Box(world.Player.X + aimDirection * 0.9f, world.Player.Y + 0.9f, 0.35f, 0.08f, Blue)
+                ? Box(world.Player.X + aimDirection * 0.9f, world.Player.Y + 0.9f, 0.35f, 0.08f, playerColor)
                 : null;
             
             drawnWorld = world;
@@ -253,8 +254,50 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             used = attackOverlayStart;
             var amber = new Color(1f, 0.63f, 0.28f);
+            Color magic = PlayerPhysicsAnimator.WizardTint;
+            foreach (var shot in world.Projectiles)
+            {
+                if (world.Fighters[shot.Owner].Class != FighterClass.Wizard) continue;
+                Box(shot.X, shot.Y, 0.44f, 0.44f, new Color(1f, 0.43f, 0.18f), 45);
+                Box(shot.X, shot.Y, 0.21f, 0.21f, new Color(1f, 0.9f, 0.48f), 45);
+            }
             foreach (var fighter in world.Fighters)
             {
+                if (fighter.IsAlive && fighter.Charmed)
+                {
+                    float y = fighter.Y + fighter.BodyHeight + 0.35f;
+                    Box(fighter.X, y, 0.22f, 0.22f, magic, 45);
+                    Box(fighter.X - 0.26f, y - 0.12f, 0.10f, 0.10f, magic, 45);
+                    Box(fighter.X + 0.26f, y - 0.12f, 0.10f, 0.10f, magic, 45);
+                }
+                if (fighter.Move == CombatMove.MagicHit)
+                {
+                    var spell = RectangleCombat.Spec(fighter, fighter.Move);
+                    float pulse = 1f - Mathf.Clamp01(Mathf.Abs(fighter.Elapsed - spell.Startup) / 5f);
+                    if (pulse > 0)
+                    {
+                        float y = fighter.Y + 1.1f;
+                        float reach = spell.Reach * (0.35f + 0.65f * pulse);
+                        var glow = new Color(magic.r, magic.g, magic.b, pulse * 0.65f);
+                        Box(fighter.X, y, reach * 2, 0.12f, glow);
+                        Box(fighter.X - reach, y, 0.24f, 0.24f, glow, 45);
+                        Box(fighter.X + reach, y, 0.24f, 0.24f, glow, 45);
+                    }
+                }
+                if (fighter.IsWizardPlayer && fighter.Move == CombatMove.Block)
+                {
+                    var shield = new Color(magic.r, magic.g, magic.b, 0.65f);
+                    float y = fighter.Y + fighter.BodyHeight / 2;
+                    Box(fighter.X - 0.65f, y, 0.08f, fighter.BodyHeight, shield);
+                    Box(fighter.X + 0.65f, y, 0.08f, fighter.BodyHeight, shield);
+                }
+                if (fighter.Move == CombatMove.FlyUp || (fighter.IsWizardPlayer &&
+                    (fighter.Move == CombatMove.Dash || fighter.Move == CombatMove.Backstep)))
+                {
+                    var trail = new Color(magic.r, magic.g, magic.b, 0.6f);
+                    Box(fighter.X - 0.30f, fighter.Y - 0.18f, 0.06f, 0.45f, trail);
+                    Box(fighter.X + 0.30f, fighter.Y - 0.18f, 0.06f, 0.45f, trail);
+                }
                 if (fighter.RockSpikeUntil > world.Frame)
                 {
                     Rect spike = fighter.RockSpike;
@@ -307,7 +350,6 @@ namespace WelpTimeToDie.RectanglePrototype
             Box(x, y, 0.55f, 1.95f, new Color(0.25f, 0.72f, 1f, 0.85f));
             Box(x, y, 0.38f, 1.78f, new Color(0.67f, 0.91f, 1f, 0.80f));
         }
-
         private void DrawBody(SpriteRenderer body, RectangleFighter fighter, RectangleFighter next, float blend, Color color, float aim = 0)
         {
             float x = Mathf.Lerp(fighter.X, next?.X ?? fighter.X, blend);

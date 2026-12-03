@@ -24,6 +24,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private bool runtimeHud;
         private MapCameraInput mapInput;
         private string displayedSeed;
+        private FighterClass? playerClass;
         public RectangleCombat World => world;
         public RectanglePlan CurrentPlan => plan;
         public bool IsPlaying => playing;
@@ -87,16 +88,10 @@ namespace WelpTimeToDie.RectanglePrototype
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.playModeStateChanged += FinishRunOnPlayModeExit;
 #endif
+            world = null;
+            plan = null;
+            playerClass = null;
             Restart("game_start");
-        }
-
-        private void RefreshEditorHud()
-        {
-            world = CreateStartingWorld(false);
-            selected = CombatMove.Punch;
-            direction = 1;
-            hud.BlockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
-            RefreshPrediction();
         }
 
         public void Aim(float facing)
@@ -128,7 +123,7 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 var next = world.Copy(); next.Step(); next.PlanEnemies();
                 ApplyCombatFrame(next);
-                RefreshPrediction(); stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
+                paused = true; RefreshPrediction(); stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
                 return;
             }
             if (!playing) Commit();
@@ -173,7 +168,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private RectangleCombat CreateStartingWorld(bool restoreTerrain)
         {
-            var world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian);
+            var world = RectangleCombat.CreateGolemPair(playerClass ?? FighterClass.Barbarian);
             if (terrain != null && terrain.HeightMap != null)
             {
                 if (restoreTerrain)
@@ -197,6 +192,8 @@ namespace WelpTimeToDie.RectanglePrototype
         public void Select(CombatMove move)
         {
             if (playing || world == null || world.Finished || selected == move) return;
+            if (playerClass.HasValue && world.Player.Class != playerClass.Value) return;
+
             selected = move;
             RefreshPrediction();
         }
@@ -247,6 +244,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void RefreshPrediction()
         {
+            if (world == null) return;
             recommendedBlockFrames = 0;
             if (UsesMovementAim)
             {
@@ -294,7 +292,6 @@ namespace WelpTimeToDie.RectanglePrototype
             playbackTime = 0;
             RefreshPrediction();
         }
-
         private bool AdvancePlanFrame()
         {
             var next = activePlan.Frames[playbackIndex];
@@ -383,7 +380,8 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             var enemyMove = RectangleCombat.Spec(enemy, enemy.Move);
             int untilStrike = enemyMove.Startup - enemy.Elapsed;
-            return !enemy.IsAlive ? "Defeated" : enemy.Stun > 0 ? $"Stunned · {enemy.Stun}f"
+            return !enemy.IsAlive ? "Defeated" : enemy.Charmed ? "Charmed · skips next turn"
+                : enemy.Stun > 0 ? $"Stunned · {enemy.Stun}f"
                 : enemy.Move == CombatMove.None ? "Ready"
                 : untilStrike > 0 ? $"{enemyMove.Name} · hits in {untilStrike}f"
                 : enemyMove.Damage > 0 && enemy.Elapsed >= enemyMove.Startup + enemyMove.Active ? $"Recovering · {enemy.Remaining}f"
