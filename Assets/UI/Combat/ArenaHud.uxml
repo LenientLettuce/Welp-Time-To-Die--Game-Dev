@@ -1,0 +1,111 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Style src="ArenaHud.uss" />
+  <ui:VisualElement name="arenaRoot" class="arena-root" picking-mode="Ignore">
+    <ui:VisualElement class="arena-top" picking-mode="Ignore">
+      <ui:VisualElement name="arenaHeader" class="arena-header">
+        <ui:VisualElement class="fighter-card player-card">
+          <ui:VisualElement class="fighter-heading">
+            <ui:Label text="PLAYER" class="eyebrow" />
+            <ui:Label name="playerHealth" class="health-label" />
+          </ui:VisualElement>
+          <ui:VisualElement class="health-track"><ui:VisualElement name="playerHealthFill" class="health-fill" /></ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="intent-card">
+          <ui:Label text="GOLEM INTENT" class="eyebrow" />
+          <ui:Label name="arenaStatus" class="arena-status" />
+        </ui:VisualElement>
+        <ui:VisualElement class="fighter-card enemy-card">
+          <ui:VisualElement class="fighter-heading">
+            <ui:Label text="GOLEM 1" class="eyebrow" />
+            <ui:Label name="enemyHealth" class="health-label" />
+          </ui:VisualElement>
+          <ui:VisualElement class="health-track"><ui:VisualElement name="enemyHealthFill" class="health-fill" /></ui:VisualElement>
+          <ui:VisualElement class="fighter-heading second-enemy-heading">
+            <ui:Label text="GOLEM 2" class="eyebrow" />
+            <ui:Label name="secondEnemyHealth" class="health-label" />
+          </ui:VisualElement>
+          <ui:VisualElement class="health-track"><ui:VisualElement name="secondEnemyHealthFill" class="health-fill second-enemy-fill" /></ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Button name="resetEncounter" text="Reset" tooltip="Restart this encounter (R)." />
+      </ui:VisualElement>
+      <ui:VisualElement name="movementPanel" class="movement-panel hidden">
+        <ui:Label name="movementTitle" class="eyebrow movement-title" />
+        <ui:Label name="movementReadout" class="movement-readout" />
+      </ui:VisualElement>
+      <ui:VisualElement name="blockPanel" class="block-panel hidden">
+        <ui:Label text="BLOCK DURATION" class="eyebrow block-title" />
+        <ui:SliderInt name="blockDuration" tooltip="Set how many combat frames to guard. Recharge is half the guard time, rounded up." />
+        <ui:Label name="blockReadout" class="block-readout" />
+        <ui:Button name="blockRecommendation" tooltip="Use the shortest guard that covers the predicted hits from your chosen side." />
+      </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:VisualElement name="arenaFooter" class="arena-footer">
+      <ui:VisualElement class="arena-row move-row">
+        <ui:Label name="strikeHeading" text="STRIKE" class="eyebrow group-label" />
+        <ui:Button name="movePunch" text="Punch" tooltip="1-frame startup. Fast interrupt." />
+        <ui:Button name="moveUppercut" text="Uppercut" tooltip="2-frame startup. Launches the target." />
+        <ui:Button name="moveKick" text="Kick" tooltip="3-frame startup. Long reach and knockback." />
+        <ui:Button name="moveDashKick" text="Dash kick" tooltip="4-frame startup. Aim the rush with the movement dial." />
+        <ui:Button name="moveSweep" text="Sweep" tooltip="2-frame startup. Hits grounded enemies, with a 25% chance to stun for 11 frames. Grounded only." />
+        <ui:Button name="moveHeavy" text="Heavy strike" tooltip="Aim the dash with the movement dial. Strikes after 5 frames for 4 damage." />
+        <ui:Button name="moveMagicHit" text="Magic Hit" tooltip="Deal 5 damage, knock back, and stun nearby Golems on both sides." class="hidden" />
+        <ui:Button name="moveCharm" text="Charm" tooltip="Immediately interrupt one Golem and stop it from acting through your next move. Prefers your aim side." class="hidden" />
+        <ui:Button name="moveSpecial" text="Fireball" tooltip="Deal 6 damage with a projectile aimed at a visible Golem on the chosen side." class="hidden" />
+      </ui:VisualElement>
+      <ui:VisualElement class="arena-row move-row mobility-row">
+        <ui:Label text="TACTICS" class="eyebrow group-label" />
+        <ui:Button name="moveMove" text="Step" tooltip="Step for 8 combat frames. Steps up one-block slopes." />
+        <ui:Button name="moveDash" text="Dash" tooltip="6 frames. Use the movement dial to set direction and power." />
+        <ui:Button name="moveJump" text="Jump" tooltip="12 frames. Aim with the movement dial. Can be used in the air when recharged." />
+        <ui:Button name="moveFlyUp" text="Fly Up" tooltip="Rise and evade incoming attacks. Can also be used in midair." class="hidden" />
+        <ui:Button name="moveBackstep" text="Backstep" tooltip="Retreat opposite your aim without turning around. Grounded only." />
+        <ui:Button name="moveBlock" text="Block" tooltip="Reduce frontal damage by 75%. Set the duration in the top-right panel." />
+        <ui:Button name="moveWait" text="Wait" tooltip="Advance one combat tick with no recovery or recharge." />
+      </ui:VisualElement>
+      <ui:VisualElement class="arena-row action-row">
+        <ui:Label text="AIM" class="eyebrow group-label" />
+        <ui:Button name="aimLeft" text="‹ Left" />
+        <ui:Button name="aimRight" text="Right ›" />
+        <ui:Toggle name="showPreview" text="Show preview" value="true" class="preview-toggle"
+          tooltip="Cyan traces your move. Amber is the Golem. The diamond marks your endpoint, and white marks contact." />
+        <ui:Button name="goAction" class="go-action" text="Execute move  ›" />
+      </ui:VisualElement>
+      <ui:Label name="arenaHelp" class="arena-help" />
+      <ui:Foldout name="mapOptions" text="Map &amp; advanced controls" value="false">
+        <ui:ScrollView class="advanced-scroll">
+          <ui:Label name="mapDimensions" />
+          <ui:Label name="currentSeed" class="seed-label" />
+          <ui:TextField name="seedInput" label="Seed" />
+          <ui:VisualElement class="arena-row">
+            <ui:Button name="generateMap" text="Generate from seed" />
+            <ui:Button name="randomizeMap" text="Randomize" />
+            <ui:Button name="recenterPlayer" text="Recenter on player" />
+          </ui:VisualElement>
+          <ui:Label text="Right mouse: browse map · Scroll: zoom · Click world: aim" />
+          <ui:VisualElement class="arena-row">
+            <ui:Button name="pauseAction" text="Pause / Resume" />
+            <ui:Button name="stepFrame" text="Next frame" />
+            <ui:Label name="frameCount" />
+          </ui:VisualElement>
+        </ui:ScrollView>
+      </ui:Foldout>
+    </ui:VisualElement>
+    <ui:VisualElement name="classOverlay" class="result-overlay">
+      <ui:VisualElement class="result-card">
+        <ui:Label text="Choose your fighter" class="class-title" />
+        <ui:VisualElement class="arena-row class-choices">
+          <ui:Button name="chooseMelee" text="Melee" class="class-choice" />
+          <ui:Button name="chooseWizard" text="Wizard" class="class-choice wizard-choice" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:VisualElement name="resultOverlay" class="result-overlay hidden">
+      <ui:VisualElement class="result-card">
+        <ui:Label text="ENCOUNTER COMPLETE" class="eyebrow" />
+        <ui:Label name="resultTitle" class="result-title" />
+        <ui:Label name="resultDetails" class="result-details" />
+        <ui:Button name="rematchButton" text="Fight again  ›" class="go-action rematch-button" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>
