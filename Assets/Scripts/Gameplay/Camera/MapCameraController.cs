@@ -17,6 +17,7 @@ namespace WelpTimeToDie.Cameras
         [SerializeField, Min(0.1f)] private float defaultZoom = 6.75f;
         [SerializeField, Min(0.1f)] private float minimumZoom = 2f;
         [SerializeField, Min(0.1f)] private float maximumZoom = 24f;
+        [SerializeField] private bool clampFollowHorizontally;
         private Camera mapCamera;
         private ProceduralTerrainMap terrain;
         private Vector2 followViewport = new Vector2(0, 1);
@@ -76,6 +77,11 @@ namespace WelpTimeToDie.Cameras
         private void UpdateFollowPosition()
         {
             var position = (Vector2)player.position + followOffset;
+            if (clampFollowHorizontally && level != null)
+            {
+                Bounds bounds = level.WorldBounds;
+                position.x = ClampAxis(position.x, bounds.min.x, bounds.max.x, Zoom * ViewCamera.aspect);
+            }
             if (fighterHeights is Vector2 feet)
             {
                 const float headroom = 0.55f;

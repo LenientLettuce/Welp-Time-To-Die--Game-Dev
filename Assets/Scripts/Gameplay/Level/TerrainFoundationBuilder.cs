@@ -10,6 +10,7 @@ namespace WelpTimeToDie.Levels
             int minimumHeight = int.MaxValue;
             for (int x = 0; x < map.Width; x++) minimumHeight = Mathf.Min(minimumHeight, map.GetColumnHeight(x));
             int requiredDepth = settings.pitCount > 0 ? Mathf.Clamp(settings.pitDepth, 2, 128) + Mathf.Clamp(settings.pitDepthVariation, 0, 32) : 0;
+            if (settings.branchingCaveApproach) requiredDepth = Mathf.Max(requiredDepth, BranchingCaveBuilder.RequiredDepth);
             if (settings.tunnelCount > 0)
                 requiredDepth = Mathf.Max(requiredDepth, Mathf.Clamp(settings.tunnelHeight, 4, 12) + 2 +
                     Mathf.Clamp(settings.tunnelDepth, 2, 64) + Mathf.Clamp(settings.tunnelDepthVariation, 0, 4));

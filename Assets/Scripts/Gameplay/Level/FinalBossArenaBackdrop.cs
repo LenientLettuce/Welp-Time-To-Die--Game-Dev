@@ -3,7 +3,7 @@ using UnityEngine.Tilemaps;
 
 namespace WelpTimeToDie.Levels
 {
-    /// <summary>Builds machinery bays into the stone wall behind the flat boss arena.</summary>
+    /// <summary>Draws the dungeon passage and the machinery bays of the boss room.</summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(ProceduralTerrainMap))]
@@ -11,10 +11,14 @@ namespace WelpTimeToDie.Levels
     {
         private const int BayWidth = 6;
         private const int PanelSize = 2;
+        private const int PassageHeight = 8;
+        private const int EntranceWidth = 4;
 
         [SerializeField] private Tilemap wall;
+        [SerializeField] private TerrainTilemapRenderer ground;
         [SerializeField] private TileBase masonry;
         [SerializeField] private TileBase reinforcedMasonry;
+        [SerializeField] private TileBase caveWall;
         [SerializeField] private TileBase[] machineryPanel;
 
         private ProceduralTerrainMap terrain;
@@ -36,34 +40,69 @@ namespace WelpTimeToDie.Levels
         {
             if (wall == null || masonry == null || terrain.HeightMap == null) return;
 
-            BoundsInt playable = terrain.Layout.PlayableCells;
-            int surface = playable.yMin + terrain.HeightMap.GetColumnHeight(0);
-            var bounds = new BoundsInt(playable.xMin, surface, playable.zMin, playable.size.x, playable.yMax - surface, 1);
+            BoundsInt bounds = terrain.Layout.PlayableCells;
             var tiles = new TileBase[bounds.size.x * bounds.size.y];
+            int roomWidth = ground != null && ground.TrailingSurfaceWidth > 0
+                ? ground.TrailingSurfaceWidth : bounds.size.x;
+            int entrance = Mathf.Max(0, bounds.size.x - roomWidth);
+            int roomFloor = terrain.HeightMap.GetColumnHeight(entrance);
+
+            if (!RenderCaves(tiles, bounds.size.x))
+                RenderPassage(tiles, bounds.size.x, bounds.size.y, entrance, roomFloor);
+            RenderRoom(tiles, bounds.size.x, bounds.size.y, entrance, roomFloor);
+            wall.ClearAllTiles();
+            wall.SetTilesBlock(bounds, tiles);
+        }
+
+        private bool RenderCaves(TileBase[] tiles, int width)
+        {
+            foreach (var feature in terrain.Features.State.Features)
+            {
+                if (feature.Kind != TerrainFeatureKind.OpenPassage) continue;
+                TileBase tile = caveWall != null ? caveWall : masonry;
+                foreach (Vector3Int cell in feature.Cells)
+                    tiles[cell.x + cell.y * width] = tile;
+                return true;
+            }
+            return false;
+        }
+
+        private void RenderPassage(TileBase[] tiles, int width, int height, int entrance, int floor)
+        {
+            int gateway = Mathf.Max(0, entrance - EntranceWidth);
+            TileBase trim = reinforcedMasonry != null ? reinforcedMasonry : masonry;
+            for (int x = 0; x < entrance; x++)
+                for (int y = 0; y < Mathf.Min(height - floor, PassageHeight); y++)
+                {
+                    if (x > gateway && y < 5) continue;
+                    bool framed = x >= gateway || x % 8 == 0 || y == 0 || y == PassageHeight - 1;
+                    tiles[x + (floor + y) * width] = framed ? trim : masonry;
+                }
+        }
+
+        private void RenderRoom(TileBase[] tiles, int width, int height, int entrance, int floor)
+        {
             var random = new System.Random(TerrainHeightGenerator.HashSeed(terrain.CurrentSeed + "/machinery"));
             bool hasPanel = machineryPanel != null && machineryPanel.Length == PanelSize * PanelSize;
 
-            for (int bay = 0; bay < bounds.size.x; bay += BayWidth)
+            for (int bay = entrance; bay < width; bay += BayWidth)
             {
                 // Keep a full stone jamb on both sides of each inset and vary its height by seed.
                 int panelBottom = random.Next(2, 4);
                 int panelLeft = random.Next(2, 4);
-                for (int y = 0; y < bounds.size.y; y++)
-                    for (int x = 0; x < BayWidth && bay + x < bounds.size.x; x++)
+                for (int y = 0; y < height - floor; y++)
+                    for (int x = 0; x < BayWidth && bay + x < width; x++)
                     {
                         TileBase tile = x == 0 || y == 0 ? reinforcedMasonry : masonry;
                         int panelX = x - panelLeft;
                         int panelY = y - panelBottom;
-                        if (hasPanel && bay + panelLeft + PanelSize < bounds.size.x &&
+                        if (hasPanel && bay + panelLeft + PanelSize < width &&
                             panelX >= 0 && panelX < PanelSize && panelY >= 0 && panelY < PanelSize)
                             tile = machineryPanel[panelX + panelY * PanelSize];
 
-                        tiles[bay + x + y * bounds.size.x] = tile != null ? tile : masonry;
+                        tiles[bay + x + (floor + y) * width] = tile != null ? tile : masonry;
                     }
             }
-
-            wall.ClearAllTiles();
-            wall.SetTilesBlock(bounds, tiles);
         }
     }
 }

@@ -7,13 +7,24 @@ whole flow, or open any level directly to work on it.
 | --- | --- | --- |
 | Tutorial | `Tutorial.unity` | Placeholder for teaching the controls |
 | Level 1 | `Main.unity` | Existing procedural map and arena combat |
-| Final Boss | `FinalBoss.unity` | Placeholder for the final encounter |
+| Final Boss | `FinalBoss.unity` | Branching caves leading to the Boss Mage's room |
 
 Build Profiles controls the startup scene and which scenes are included in the
 build. The selector buttons store their destination scene paths in their On Click
 events. `Assets/Scripts/LevelFlow/SceneNavigator.cs` loads those scenes
 asynchronously and ignores repeat clicks while a transition is in progress.
 Each level has an instance of `Assets/UI/LevelFlow/ReturnToLevelSelect.prefab`.
+
+To use the shared player and HUD, add **Arena Level** to the same GameObject as
+`ProceduralTerrainMap` and assign the level's `MapCameraController`. Enable
+**Practice** for solo movement, or assign the encounter's opponent renderers,
+rigs, and optional goblin prefabs. The shared player keeps the selected class
+between scenes and spawns with fresh health and cooldowns on each level.
+
+In **Final Boss**, jump across the first opening to take the upper passage
+or drop through it into the lower cave. Both routes lead to the same boss
+room and each has a short dead-end passage. Use **Step** to line up and
+**Jump** to clear the spikes.
 
 To build out a placeholder, open its scene and replace the Placeholder canvas with
 its gameplay setup. Keep the return prefab and a single EventSystem. For a new

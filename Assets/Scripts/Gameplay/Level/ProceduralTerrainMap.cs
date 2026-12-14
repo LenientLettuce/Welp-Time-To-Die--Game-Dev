@@ -58,12 +58,15 @@ namespace WelpTimeToDie.Levels
                 throw new InvalidOperationException("Assign the terrain renderer and map boundaries.");
             var baseMap = new TerrainHeightGenerator().Generate(settings, seed);
             var foundedMap = TerrainFoundationBuilder.Expand(baseMap, featureSettings, out int foundationRows);
-            var features = new TerrainFeatureGenerator().Generate(foundedMap, featureSettings);
+            int approachWidth = foundedMap.Width - terrainRenderer.TrailingSurfaceWidth;
+            var features = featureSettings.branchingCaveApproach && terrainRenderer.TrailingSurfaceWidth > 0 &&
+                approachWidth >= BranchingCaveBuilder.MinimumWidth
+                ? new BranchingCaveBuilder(foundedMap, approachWidth).Build(out foundedMap)
+                : new TerrainFeatureGenerator().Generate(foundedMap, featureSettings);
             HeightMap = AddBackgroundHeadroom(foundedMap, featureSettings.backgroundHeight, seed);
             currentSeed = HeightMap.Seed;
             var cells = new BoundsInt(-HeightMap.Width / 2, -settings.BaseGroundHeight - foundationRows, 0, HeightMap.Width, HeightMap.Height, 1);
             Layout.SetPlayableCells(cells);
-            terrainRenderer.Render(HeightMap, cells);
             Features = GetComponent<TerrainFeatureController>();
             if (Features == null)
             {
@@ -71,6 +74,7 @@ namespace WelpTimeToDie.Levels
                 if (!Application.isPlaying) Features.hideFlags = HideFlags.DontSave;
             }
             Features.Initialize(this, terrainRenderer, featureSettings, features);
+            terrainRenderer.Render(HeightMap, cells, Features.State);
             boundaries.Rebuild(Layout.WorldBounds);
             Physics2D.SyncTransforms();
             Generated?.Invoke();

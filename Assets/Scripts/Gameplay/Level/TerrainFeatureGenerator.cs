@@ -11,6 +11,7 @@ namespace WelpTimeToDie.Levels
             var random = new System.Random(TerrainHeightGenerator.HashSeed(map.Seed + "/features"));
             var result = new List<TerrainFeature>();
             var reserved = new bool[map.Width];
+            AddOpenPits(map, settings.openPits, reserved, result);
             var tunnelReserved = new bool[map.Width];
             int minimumSurface = int.MaxValue;
             for (int x = 0; x < map.Width; x++) minimumSurface = Mathf.Min(minimumSurface, map.GetColumnHeight(x));
@@ -67,6 +68,33 @@ namespace WelpTimeToDie.Levels
                 pits++;
             }
             return result.AsReadOnly();
+        }
+
+        private static void AddOpenPits(TerrainHeightMap map, TerrainFeatureSettings.OpenPit[] pits,
+            bool[] reserved, List<TerrainFeature> result)
+        {
+            if (pits == null) return;
+            foreach (var pit in pits)
+            {
+                if (pit.startColumn < 1 || pit.startColumn > map.Width - 3) continue;
+                int left = pit.startColumn;
+                int width = Mathf.Clamp(pit.width, 2, map.Width - left - 1);
+                int right = left + width;
+                if (!IsFree(reserved, left - 1, right)) continue;
+                int surface = map.GetColumnHeight(left);
+                if (surface < 3) continue;
+                bool flat = true;
+                for (int x = left + 1; x < right; x++) flat &= map.GetColumnHeight(x) == surface;
+                if (!flat) continue;
+
+                int bottom = surface - Mathf.Clamp(pit.depth, 2, surface - 1);
+                var cells = new List<Vector3Int>();
+                for (int x = left; x < right; x++)
+                    for (int y = bottom; y < surface; y++) cells.Add(new Vector3Int(x, y));
+                result.Add(new TerrainFeature(TerrainFeatureKind.OpenSpikePit, cells, default, default,
+                    new Rect(left, surface, width, 0)));
+                Reserve(reserved, left, right - 1);
+            }
         }
 
         private struct TunnelCandidate

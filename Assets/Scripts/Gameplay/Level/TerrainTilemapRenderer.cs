@@ -19,10 +19,13 @@ namespace WelpTimeToDie.Levels
         [SerializeField] private TileBase soilFadeTile;
         [SerializeField] private TileBase soilFadeSparseTile;
         [SerializeField] private bool extendSceneryToCamera;
+        [SerializeField] private TileBase leadingSurfaceTile;
+        [SerializeField, Min(0)] private int trailingSurfaceWidth;
 
         public TileBase GroundTile => groundTile;
         public TileBase FillTile => soilTile != null ? soilTile : groundTile;
         public bool ExtendSceneryToCamera => extendSceneryToCamera;
+        public int TrailingSurfaceWidth => trailingSurfaceWidth;
         public Tilemap Tilemap => GetComponent<Tilemap>();
 
         public TileBase GetGroundTile(TerrainHeightMap map, int x, int y, TerrainFeatureState state = null)
@@ -44,6 +47,8 @@ namespace WelpTimeToDie.Levels
 
             bool leftEdge = !IsVisualGround(map, x - 1, y, state);
             bool rightEdge = !IsVisualGround(map, x + 1, y, state);
+            if (leadingSurfaceTile != null && x < map.Width - trailingSurfaceWidth && !IsVisualGround(map, x, y + 1, state))
+                return leadingSurfaceTile;
             if (depth == 0 && grassTile != null)
             {
                 if (leftEdge && rightEdge && grassSingleTile != null) return grassSingleTile;
@@ -106,11 +111,11 @@ namespace WelpTimeToDie.Levels
             return tiles;
         }
 
-        public void Render(TerrainHeightMap map, BoundsInt cells)
+        public void Render(TerrainHeightMap map, BoundsInt cells, TerrainFeatureState state = null)
         {
             if (groundTile == null) throw new System.InvalidOperationException("Assign a ground tile before generating terrain.");
             Tilemap.ClearAllTiles();
-            Tilemap.SetTilesBlock(cells, BuildTiles(map));
+            Tilemap.SetTilesBlock(cells, BuildTiles(map, state));
             GetComponent<TilemapCollider2D>().ProcessTilemapChanges();
         }
     }

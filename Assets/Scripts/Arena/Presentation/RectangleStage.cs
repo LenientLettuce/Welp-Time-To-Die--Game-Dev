@@ -1,23 +1,62 @@
 using System.Collections.Generic;
 using UnityEngine;
+using WelpTimeToDie.Levels;
 
 namespace WelpTimeToDie.RectanglePrototype
 {
     public sealed partial class RectangleStage : MonoBehaviour
     {
         public const float PlaybackRate = RectangleCombat.FramesPerSecond;
-        [SerializeField] private Camera arenaCamera;
+        private Camera arenaCamera;
+        private Transform playerSpawn;
         [SerializeField] private SpriteRenderer playerBody;
-        [SerializeField] private SpriteRenderer enemyBody;
-        [SerializeField] private GolemPhysicsAnimator enemyGolem;
+        private SpriteRenderer enemyBody;
+        private GolemPhysicsAnimator enemyGolem;
         [SerializeField] private PlayerPhysicsAnimator playerAnimator;
-        [SerializeField] private GameObject shieldGoblin;
-        [SerializeField] private GameObject spearGoblin;
-        [SerializeField] private GameObject axeGoblin;
-        [SerializeField] private bool useMapCamera;
+        private GameObject shieldGoblin;
+        private GameObject spearGoblin;
+        private GameObject axeGoblin;
         private GolemPhysicsAnimator secondGolem;
         private SpriteRenderer secondEnemyBody;
         private readonly PlayerPhysicsAnimator[] goblinRigs = new PlayerPhysicsAnimator[3];
+
+        internal void BindLevel(Camera camera, Transform spawn, SpriteRenderer body, GolemPhysicsAnimator golem,
+            GameObject shield, GameObject spear, GameObject axe)
+        {
+            arenaCamera = camera;
+            playerSpawn = spawn;
+            enemyBody = body;
+            enemyGolem = golem;
+            shieldGoblin = shield;
+            spearGoblin = spear;
+            axeGoblin = axe;
+            captured = false;
+        }
+
+        internal void UnbindLevel()
+        {
+            ghosts?.Dispose();
+            ghosts = null;
+            drawnWorld = null;
+            aimMarker = null;
+            ReleaseRig(secondGolem);
+            ReleaseRig(secondEnemyBody);
+            secondGolem = null;
+            secondEnemyBody = null;
+            for (int i = 0; i < goblinRigs.Length; i++)
+            {
+                ReleaseRig(goblinRigs[i]);
+                goblinRigs[i] = null;
+            }
+            BindLevel(null, null, null, null, null, null, null);
+        }
+
+        private static void ReleaseRig(Component rig)
+        {
+            if (rig == null) return;
+            rig.gameObject.SetActive(false);
+            Destroy(rig.gameObject);
+        }
 
         private void EnsureSecondGolem(int fighterCount)
         {
@@ -98,12 +137,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (drawnWorld != null) DrawAttackEffects(drawnWorld);
         }
 
-        private void OnDestroy()
-        {
-            ghosts?.Dispose();
-            if (secondGolem != null) Destroy(secondGolem.gameObject);
-            if (secondEnemyBody != null) Destroy(secondEnemyBody.gameObject);
-        }
+        private void OnDestroy() => UnbindLevel();
 
         public void ResetRig() 
         {
@@ -118,14 +152,26 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        public void PlaceOnTerrain(WelpTimeToDie.Levels.ProceduralTerrainMap map)
+        internal Vector2 PlayerSpawn(ProceduralTerrainMap map, RectangleTerrain collision = null)
+        {
+            Bounds bounds = map.Layout.WorldBounds;
+            float x = playerSpawn != null ? playerSpawn.position.x : bounds.center.x - 1.5f;
+            x = Mathf.Clamp(x, bounds.min.x + RectangleFighter.BaseHalfWidth, bounds.max.x - RectangleFighter.BaseHalfWidth);
+            float y = playerSpawn != null ? playerSpawn.position.y
+                : collision?.Surface(x) ?? map.GetSurfaceHeight(x, RectangleFighter.BaseHalfWidth);
+            return new Vector2(x, y);
+        }
+
+        public void PlaceOnTerrain(ProceduralTerrainMap map)
         {
             float center = map.Layout.WorldBounds.center.x;
+            Vector2 spawn = PlayerSpawn(map);
             
-            playerBody.transform.position = new Vector3(center - 1.5f, map.GetSurfaceHeight(center - 1.5f, 0.45f) + 0.9f, 0);
+            playerBody.transform.position = new Vector3(spawn.x, spawn.y + 0.9f, 0);
             playerBody.transform.localScale = new Vector3(0.9f, 1.8f, 1);
             
-            enemyBody.transform.position = new Vector3(center + 1.5f, map.GetSurfaceHeight(center + 1.5f, 0.45f) + 0.9f, 0);
+            if (enemyBody != null)
+                enemyBody.transform.position = new Vector3(center + 1.5f, map.GetSurfaceHeight(center + 1.5f, 0.45f) + 0.9f, 0);
             
             if (enemyGolem != null)
             {
@@ -134,7 +180,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             if (playerAnimator != null)
             {
-                playerAnimator.PlaceAtFeet(new Vector2(center - 1.5f, map.GetSurfaceHeight(center - 1.5f, 0.45f)), 1);
+                playerAnimator.PlaceAtFeet(spawn, 1);
             }
         }
 
@@ -182,7 +228,7 @@ namespace WelpTimeToDie.RectanglePrototype
             fighter.Y = Mathf.Max(RectangleCombat.Ground, position.y - 0.9f);
         }
 
-        public void Draw(RectangleCombat world, float aimDirection = 0, RectangleCombat framing = null, RectangleCombat next = null, float blend = 0)
+        public void Draw(RectangleCombat world, float aimDirection = 0, RectangleCombat next = null, float blend = 0)
         {
             used = 0;
             Color playerColor = world.Player.Class == FighterClass.Wizard ? PlayerPhysicsAnimator.WizardTint : Blue;
@@ -253,7 +299,6 @@ namespace WelpTimeToDie.RectanglePrototype
             attackOverlayStart = used;
             DrawAttackEffects(world);
             
-            if (!useMapCamera) FitCamera(framing ?? world);
         }
 
         private void DrawBody(SpriteRenderer body, RectangleFighter fighter, RectangleFighter next, float blend, Color color, float aim = 0)
@@ -341,22 +386,5 @@ namespace WelpTimeToDie.RectanglePrototype
             return item;
         }
 
-        private void FitCamera(RectangleCombat world)
-        {
-            if (arenaCamera == null) return;
-            float left = world.Player.X, right = world.Player.X;
-            for (int i = 1; i < world.Fighters.Count; i++)
-            {
-                var enemy = world.Fighters[i];
-                if (!enemy.IsAlive) continue;
-                left = Mathf.Min(left, enemy.X);
-                right = Mathf.Max(right, enemy.X);
-            }
-            float size = Mathf.Max(4.2f, (right - left + 7) / (2 * Mathf.Max(0.3f, arenaCamera.aspect)));
-            float smoothing = Application.isPlaying ? 1 - Mathf.Exp(-10 * Time.unscaledDeltaTime) : 1;
-            arenaCamera.orthographicSize = Mathf.Lerp(arenaCamera.orthographicSize, size, smoothing);
-            arenaCamera.transform.position = Vector3.Lerp(arenaCamera.transform.position,
-                new Vector3((left + right) / 2, size + 0.2f, -10), smoothing);
-        }
     }
 }

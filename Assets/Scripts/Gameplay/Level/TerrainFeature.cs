@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace WelpTimeToDie.Levels
 {
-    public enum TerrainFeatureKind { Tunnel, CollapsingFloor }
+    public enum TerrainFeatureKind { Tunnel, CollapsingFloor, OpenSpikePit, OpenPassage }
 
     /// <summary>Immutable geometry in map-local block coordinates.</summary>
     public sealed class TerrainFeature
@@ -28,7 +28,7 @@ namespace WelpTimeToDie.Levels
             Entrance = entrance;
             Exit = exit;
             Surface = surface;
-            if (kind == TerrainFeatureKind.CollapsingFloor && Cells.Count > 0)
+            if ((kind == TerrainFeatureKind.CollapsingFloor || kind == TerrainFeatureKind.OpenSpikePit) && Cells.Count > 0)
             {
                 int bottom = Cells[0].y;
                 foreach (var cell in Cells) bottom = Mathf.Min(bottom, cell.y);

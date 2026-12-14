@@ -33,12 +33,13 @@ namespace WelpTimeToDie.RectanglePrototype
         private readonly RectTransform targetLayer;
         private readonly List<SpellTargetMarker> targetMarkers = new List<SpellTargetMarker>();
 
-        public ArenaHud(Transform parent, Font source)
+        public ArenaHud(Transform parent, Font source, bool persist)
         {
             font = TMP_FontAsset.CreateFontAsset(source, 32, 2, GlyphRenderMode.SDFAA, 512, 512);
             font.hideFlags = HideFlags.DontSave;
             Root = Rect("Combat HUD", null);
-            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(Root.gameObject, parent.gameObject.scene);
+            if (persist) UnityEngine.Object.DontDestroyOnLoad(Root.gameObject);
+            else UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(Root.gameObject, parent.gameObject.scene);
             var canvas = Root.gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 100;

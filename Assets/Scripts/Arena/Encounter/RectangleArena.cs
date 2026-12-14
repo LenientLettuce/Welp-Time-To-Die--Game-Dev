@@ -13,8 +13,9 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         [SerializeField] private RectangleStage stage;
         [SerializeField] private Font hudFont;
-        [SerializeField] private ProceduralTerrainMap terrain;
-        [SerializeField] private MapCameraController mapCamera;
+        private ProceduralTerrainMap terrain;
+        private MapCameraController mapCamera;
+        private bool practice;
 
         private readonly ArenaAnalytics analytics = new ArenaAnalytics();
         private readonly ArenaActionSelection action = new ArenaActionSelection();
@@ -28,8 +29,8 @@ namespace WelpTimeToDie.RectanglePrototype
         private bool runtimeHud;
         private MapCameraInput mapInput;
         private ArenaHud hud;
+        private GameObject fallbackEventSystem;
 
-        private RectangleCombat playbackOrigin;
         private RectanglePlan activePlan;
         private int playbackIndex;
         private double playbackTime;
@@ -46,23 +47,69 @@ namespace WelpTimeToDie.RectanglePrototype
         private bool UsesMovementAim => action.UsesMovementAim(world.Player);
         private bool IsArcanePush => action.IsArcanePush(world.Player);
 
+        internal void BindLevel(ProceduralTerrainMap map, MapCameraController camera, bool isPractice,
+            Transform spawn, SpriteRenderer enemyBody, GolemPhysicsAnimator enemyGolem, GameObject shieldGoblin,
+            GameObject spearGoblin, GameObject axeGoblin)
+        {
+            terrain = map;
+            mapCamera = camera;
+            practice = isPractice;
+            stage.BindLevel(camera.GetComponent<Camera>(), spawn, enemyBody, enemyGolem, shieldGoblin, spearGoblin, axeGoblin);
+        }
+
+        internal void UnbindLevel()
+        {
+            stage.UnbindLevel();
+            terrain = null;
+            mapCamera = null;
+            initialMap = null;
+            initialTerrain = null;
+            renderedTerrain = null;
+        }
+
         private void OnEnable()
         {
-            if (stage == null || hudFont == null || !gameObject.scene.IsValid()) return;
-            hud = new ArenaHud(transform, hudFont);
-            if (terrain != null) terrain.Generated += OnMapGenerated;
-            if (!Application.IsPlaying(gameObject))
+            if (stage == null || hudFont == null || terrain == null) return;
+            runtimeHud = Application.IsPlaying(gameObject);
+            if (hud == null)
             {
+                hud = new ArenaHud(transform, hudFont, runtimeHud);
+                if (runtimeHud) BindHudInputs();
+            }
+            hud.Root.gameObject.SetActive(true);
+            terrain.Generated += OnMapGenerated;
+            if (!runtimeHud)
+            {
+                if (terrain.HeightMap != null) stage.PlaceOnTerrain(terrain);
+                mapCamera.FollowPlayer(stage.PlayerFollowTarget);
                 RefreshEditorHud();
                 return;
             }
 
-            runtimeHud = true;
-            if (EventSystem.current == null)
+            EnsureEventSystem();
+            mapInput = mapCamera.GetComponent<MapCameraInput>();
+            if (mapInput != null)
             {
-                var inputSystem = new GameObject("Combat HUD Input", typeof(EventSystem), typeof(InputSystemUIInputModule));
-                inputSystem.transform.SetParent(hud.Root, false);
+                mapInput.IsPointerOverHud = hud.Contains;
+                mapInput.IsRightClickCaptured = point => Choosing && action.TargetsEnemies && hud.SpellTargetAt(point) > 0;
             }
+            Application.wantsToQuit += FinishRunOnQuit;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged += FinishRunOnPlayModeExit;
+#endif
+            Restart("game_start");
+        }
+
+        private void EnsureEventSystem()
+        {
+            foreach (var input in FindObjectsByType<EventSystem>(FindObjectsSortMode.None))
+                if (input.gameObject.scene == terrain.gameObject.scene) return;
+            fallbackEventSystem = new GameObject("Combat HUD Input", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            fallbackEventSystem.transform.SetParent(terrain.transform, false);
+        }
+
+        private void BindHudInputs()
+        {
             foreach (var pair in hud.Moves)
             {
                 var move = pair.Key;
@@ -86,20 +133,6 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.Randomize.onClick.AddListener(() => { terrain?.GenerateRandomMap(); mapCamera?.RecenterOnPlayer(); });
             hud.Recenter.onClick.AddListener(() => mapCamera?.RecenterOnPlayer());
 
-            mapInput = mapCamera != null ? mapCamera.GetComponent<MapCameraInput>() : null;
-            if (mapInput != null)
-            {
-                mapInput.IsPointerOverHud = hud.Contains;
-                mapInput.IsRightClickCaptured = point => Choosing && action.TargetsEnemies && hud.SpellTargetAt(point) > 0;
-            }
-            Application.wantsToQuit += FinishRunOnQuit;
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.playModeStateChanged += FinishRunOnPlayModeExit;
-#endif
-            world = null;
-            plan = null;
-            playerClass = null;
-            Restart("game_start");
         }
 
         public void Aim(float facing)
@@ -166,7 +199,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (hud == null) return;
             world = CreateStartingWorld(false);
-            action.Select(CombatMove.Punch);
+            action.Select(practice ? CombatMove.Move : CombatMove.Punch);
             plan = null;
             Render();
         }
@@ -179,19 +212,21 @@ namespace WelpTimeToDie.RectanglePrototype
             world = CreateStartingWorld(true);
             stage.ResetRig();
             action.Reset(world.Player);
+            if (practice) action.Select(CombatMove.Move);
             hud.BlockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
             hud.PushStrength.SetValueWithoutNotify(60);
             playing = false;
             activePlan = null;
             playbackTime = 0;
-            if (Application.isPlaying) analytics.StartRun(world, reason);
+            if (runtimeHud && !practice) analytics.StartRun(world, reason);
             RefreshPrediction();
             mapCamera?.FollowPlayer(stage.PlayerFollowTarget);
         }
 
         private RectangleCombat CreateStartingWorld(bool restoreTerrain)
         {
-            var world = RectangleCombat.CreateGolemPair(playerClass ?? FighterClass.Barbarian);
+            FighterClass character = playerClass ?? FighterClass.Barbarian;
+            var world = practice ? RectangleCombat.CreatePractice(character) : RectangleCombat.CreateGolemPair(character);
             if (terrain != null && terrain.HeightMap != null)
             {
                 if (restoreTerrain)
@@ -204,14 +239,14 @@ namespace WelpTimeToDie.RectanglePrototype
                     terrain.Features.RestoreCommitted(initialTerrain);
                 }
                 world.Terrain = new RectangleTerrain(terrain);
-                float center = terrain.Layout.WorldBounds.center.x;
-                world.Player.X = center - 1.5f;
-                world.Player.Y = world.Terrain.Surface(world.Player.X);
+                Vector2 spawn = stage.PlayerSpawn(terrain, world.Terrain);
+                world.Player.X = spawn.x;
+                world.Player.Y = spawn.y;
                 world.Player.TerrainGrounded = true;
-                world.PositionGolemPair();
+                if (!practice) world.PositionGolemPair();
             }
-            else stage.SetStartingPositions(world);
-            world.SetUpMapEncounter();
+            else if (!practice) stage.SetStartingPositions(world);
+            if (!practice) world.SetUpMapEncounter();
             return world;
         }
 
@@ -253,7 +288,6 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             if (world == null || plan == null) return;
             activePlan = plan;
-            playbackOrigin = world;
             playing = true;
             paused = false;
             playbackIndex = 0;
@@ -421,13 +455,27 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 analytics.EndRun("arena_closed");
                 preview.Hide(stage, terrain);
+                if (fallbackEventSystem != null)
+                {
+                    fallbackEventSystem.SetActive(false);
+                    Destroy(fallbackEventSystem);
+                    fallbackEventSystem = null;
+                }
+                if (hud?.Root != null) hud.Root.gameObject.SetActive(false);
+            }
+            else
+            {
+                hud?.Dispose();
+                hud = null;
             }
             runtimeHud = false;
             playing = false;
             displayedSeed = null;
             world = null;
-            hud?.Dispose();
-            hud = null;
+            plan = null;
+            activePlan = null;
         }
+
+        private void OnDestroy() => hud?.Dispose();
     }
 }

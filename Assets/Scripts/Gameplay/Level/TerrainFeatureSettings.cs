@@ -7,6 +7,14 @@ namespace WelpTimeToDie.Levels
     [Serializable]
     public sealed class TerrainFeatureSettings
     {
+        [Serializable]
+        public struct OpenPit
+        {
+            [Min(1)] public int startColumn;
+            [Min(2)] public int width;
+            [Min(2)] public int depth;
+        }
+
         [Min(0)] public int backgroundHeight = 16;
         public Color backgroundColor = new Color(0.30f, 0.18f, 0.43f);
         [Tooltip("When assigned, backs the terrain so the underground stays visible after a tunnel or pit opens.")]
@@ -29,5 +37,9 @@ namespace WelpTimeToDie.Levels
         [Min(2)] public int pitDepth = 12;
         [Min(0)] public int pitDepthVariation = 3;
         [Range(0, 3)] public int pitSizeVariation = 1;
+        [Tooltip("Authored spike pits that are already open when the level starts.")]
+        public OpenPit[] openPits;
+        [Tooltip("Carves branching caves before the terrain renderer's trailing room.")]
+        public bool branchingCaveApproach;
     }
 }

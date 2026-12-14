@@ -61,7 +61,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 preview.InvalidateTerrain();
             }
             stage.Draw(world, choosing && !action.TargetsEnemies && !IsArcanePush && action.Move != CombatMove.FlyUp ? facing : 0,
-                playing ? playbackOrigin : null,
                 nextVisual, Mathf.Clamp01((float)playbackTime * RectangleStage.PlaybackRate));
             if ((playing || plan == null) && preview.Visible) preview.Hide(stage, terrain);
         }

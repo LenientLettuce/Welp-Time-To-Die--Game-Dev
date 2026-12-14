@@ -282,7 +282,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 76c392e42b5098c458856cdf6ecaaaa1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.EventSystems.EventSystem
-  m_FirstSelected: {fileID: 1139788772}
+  m_FirstSelected: {fileID: 0}
   m_sendNavigationEvents: 1
   m_DragThreshold: 10
 --- !u!4 &1524881775
@@ -311,6 +311,8 @@ GameObject:
   - component: {fileID: 2108507908}
   - component: {fileID: 2108507907}
   - component: {fileID: 2108507906}
+  - component: {fileID: 491362263}
+  - component: {fileID: 491362264}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -386,7 +388,7 @@ Transform:
   m_GameObject: {fileID: 2108507905}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 4, z: -10}
+  m_LocalPosition: {x: -36, y: 4, z: -10}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -405,6 +407,7 @@ GameObject:
   - component: {fileID: 166107725}
   - component: {fileID: 166107728}
   - component: {fileID: 166107729}
+  - component: {fileID: 1687914099}
   m_Layer: 0
   m_Name: Final Boss Arena
   m_TagString: Untagged
@@ -412,6 +415,26 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
+--- !u!114 &1687914099
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 166107724}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 930b30b2d3a146d4827103a96b9c32a9, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: WelpTimeToDie.RectanglePrototype::WelpTimeToDie.RectanglePrototype.ArenaLevel
+  mapCamera: {fileID: 491362263}
+  playerSpawn: {fileID: 988811202}
+  practice: 1
+  enemyBody: {fileID: 0}
+  enemyGolem: {fileID: 0}
+  shieldGoblin: {fileID: 0}
+  spearGoblin: {fileID: 0}
+  axeGoblin: {fileID: 0}
 --- !u!114 &166107725
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -425,8 +448,8 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: WelpTimeToDie.Gameplay::WelpTimeToDie.Levels.LevelLayout
   playableCells:
-    m_Position: {x: -18, y: -6, z: 0}
-    m_Size: {x: 36, y: 22, z: 1}
+    m_Position: {x: -50, y: -20, z: 0}
+    m_Size: {x: 100, y: 37, z: 1}
 --- !u!156049354 &166107726
 Grid:
   m_ObjectHideFlags: 0
@@ -455,6 +478,7 @@ Transform:
   - {fileID: 2024295103}
   - {fileID: 2024295113}
   - {fileID: 1808803872}
+  - {fileID: 988811202}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &166107728
@@ -470,7 +494,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: WelpTimeToDie.Gameplay::WelpTimeToDie.Levels.ProceduralTerrainMap
   settings:
-    widthInBlocks: 36
+    widthInBlocks: 100
     heightInBlocks: 22
     baseGroundHeight: 6
     floorLiftInBlocks: 0
@@ -497,6 +521,7 @@ MonoBehaviour:
     pitDepth: 12
     pitDepthVariation: 3
     pitSizeVariation: 1
+    branchingCaveApproach: 1
   terrainRenderer: {fileID: 2024295106}
   boundaries: {fileID: 1808803873}
   currentSeed: final-boss
@@ -513,8 +538,10 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: WelpTimeToDie.Gameplay::WelpTimeToDie.Levels.FinalBossArenaBackdrop
   wall: {fileID: 2024295115}
+  ground: {fileID: 2024295106}
   masonry: {fileID: 11400000, guid: 52031a6b1d2347f1a3ab90249adcc75e, type: 2}
   reinforcedMasonry: {fileID: 11400000, guid: aeaab25303694fd5b0d59125bad375ba, type: 2}
+  caveWall: {fileID: 11400000, guid: 4c083f97b7964fb69b4561534656357f, type: 2}
   machineryPanel:
   - {fileID: 11400000, guid: 5881bd9a9ec742a18c3944275e6b69c2, type: 2}
   - {fileID: 11400000, guid: 0d0efefcd58c4ed38afb16a90bdbfac8, type: 2}
@@ -673,6 +700,8 @@ MonoBehaviour:
   soilFadeTile: {fileID: 0}
   soilFadeSparseTile: {fileID: 0}
   extendSceneryToCamera: 0
+  leadingSurfaceTile: {fileID: 11400000, guid: aeaab25303694fd5b0d59125bad375ba, type: 2}
+  trailingSurfaceWidth: 36
 --- !u!19719996 &2024295107
 TilemapCollider2D:
   m_ObjectHideFlags: 0
@@ -917,7 +946,7 @@ Transform:
   m_GameObject: {fileID: 399289247}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -18.04, y: 5, z: 0}
+  m_LocalPosition: {x: -50.04, y: -1.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -967,7 +996,7 @@ BoxCollider2D:
     drawMode: 1
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 0.08, y: 22.16}
+  m_Size: {x: 0.08, y: 37.16}
   m_EdgeRadius: 0
 --- !u!1 &783284924
 GameObject:
@@ -995,7 +1024,7 @@ Transform:
   m_GameObject: {fileID: 783284924}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 18.04, y: 5, z: 0}
+  m_LocalPosition: {x: 50.04, y: -1.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1045,7 +1074,7 @@ BoxCollider2D:
     drawMode: 1
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 0.08, y: 22.16}
+  m_Size: {x: 0.08, y: 37.16}
   m_EdgeRadius: 0
 --- !u!1 &1548559097
 GameObject:
@@ -1073,7 +1102,7 @@ Transform:
   m_GameObject: {fileID: 1548559097}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -6.04, z: 0}
+  m_LocalPosition: {x: 0, y: -20.04, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1123,7 +1152,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 36, y: 0.08}
+  m_Size: {x: 100, y: 0.08}
   m_EdgeRadius: 0
 --- !u!1 &855931340
 GameObject:
@@ -1151,7 +1180,7 @@ Transform:
   m_GameObject: {fileID: 855931340}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 16.04, z: 0}
+  m_LocalPosition: {x: 0, y: 17.04, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1201,8 +1230,138 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 36, y: 0.08}
+  m_Size: {x: 100, y: 0.08}
   m_EdgeRadius: 0
+--- !u!114 &491362263
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2108507905}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c932e6518aeb9c8498a9a026dff06dfa, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: WelpTimeToDie.Gameplay::WelpTimeToDie.Cameras.MapCameraController
+  player: {fileID: 0}
+  level: {fileID: 166107725}
+  backdrop: {fileID: 0}
+  backdropScale: 1
+  backdropParallax: {x: 0, y: 0}
+  followOffset: {x: 0, y: 0.8}
+  defaultZoom: 8
+  minimumZoom: 2
+  maximumZoom: 24
+  clampFollowHorizontally: 1
+--- !u!114 &491362264
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2108507905}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bfd6b754c68be814c9638683251e3dff, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: WelpTimeToDie.Gameplay::WelpTimeToDie.Cameras.MapCameraInput
+--- !u!1 &988811201
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 988811202}
+  m_Layer: 0
+  m_Name: Dungeon Entrance Spawn
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &988811202
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 988811201}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -45.5, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 166107727}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1001 &516544437
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 442807351097072464, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_Name
+      value: Boss Mage
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 5
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 5
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 39
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.45000002
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1652032869211161395, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -1211,3 +1370,4 @@ SceneRoots:
   - {fileID: 1139788771}
   - {fileID: 1524881775}
   - {fileID: 166107727}
+  - {fileID: 516544437}

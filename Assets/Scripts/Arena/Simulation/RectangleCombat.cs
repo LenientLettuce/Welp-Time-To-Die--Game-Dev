@@ -32,6 +32,7 @@ namespace WelpTimeToDie.RectanglePrototype
         internal const float FireballRadius = 3.2f, ArcanePushRadius = 4.3f;
         private uint stunRandomState;
         public bool HazardsEnabled { get; set; } = true;
+        internal bool IsPractice { get; private set; }
         public bool TacticalEnemies { get; set; }
         public RectangleTerrain Terrain { get; set; }
         private float LeftLimit(RectangleFighter fighter) =>
@@ -50,6 +51,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             get
             {
+                if (IsPractice) return false;
                 if (HasFinishPoint && (Lost || Player.X < FinishX - 0.05f ||
                     Player.Y > FinishGroundY + 2 || Player.Y + Player.BodyHeight < FinishGroundY)) return false;
                 for (int i = 1; i < Fighters.Count; i++)
@@ -65,12 +67,26 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public static RectangleCombat Create(FighterClass character, uint? stunSeed = null)
         {
-            var world = new RectangleCombat(stunSeed ?? unchecked((uint)Guid.NewGuid().GetHashCode()));
-            int hp = character == FighterClass.Barbarian ? 14 : character == FighterClass.Rogue ? 10 : 9;
-            world.Fighters.Add(new RectangleFighter { Name = "YOU", Class = character, IsPlayer = true, X = 8, Y = Ground, MaxHealth = hp, Health = hp });
+            var world = CreatePlayerWorld(character, stunSeed);
             world.Fighters.Add(new RectangleFighter { Name = "GUARD", Class = FighterClass.Barbarian, X = 11, Y = Ground, Facing = -1, MaxHealth = 7, Health = 7 });
             world.Fighters.Add(new RectangleFighter { Name = "GOLEM", Class = FighterClass.Barbarian, IsGolem = true, Armored = true, X = 24, Y = Ground, Facing = -1, MaxHealth = 15, Health = 15 });
             world.PlanEnemies();
+            return world;
+        }
+
+        internal static RectangleCombat CreatePractice(FighterClass character)
+        {
+            var world = CreatePlayerWorld(character, null);
+            world.IsPractice = true;
+            world.HazardsEnabled = false;
+            return world;
+        }
+
+        private static RectangleCombat CreatePlayerWorld(FighterClass character, uint? stunSeed)
+        {
+            var world = new RectangleCombat(stunSeed ?? unchecked((uint)Guid.NewGuid().GetHashCode()));
+            int hp = character == FighterClass.Barbarian ? 14 : character == FighterClass.Rogue ? 10 : 9;
+            world.Fighters.Add(new RectangleFighter { Name = "YOU", Class = character, IsPlayer = true, X = 8, Y = Ground, MaxHealth = hp, Health = hp });
             return world;
         }
 
@@ -120,6 +136,7 @@ namespace WelpTimeToDie.RectanglePrototype
             var copy = new RectangleCombat(stunRandomState)
             {
                 Frame = Frame, LastEvent = LastEvent, HazardsEnabled = HazardsEnabled,
+                IsPractice = IsPractice,
                 TacticalEnemies = TacticalEnemies, Terrain = Terrain?.Copy(), LastPlayerBlockFrame = LastPlayerBlockFrame,
                 playerHitsThisFrame = playerHitsThisFrame, RockSpikeRaisedThisFrame = RockSpikeRaisedThisFrame,
                 HasFinishPoint = HasFinishPoint, goblinTunnel = goblinTunnel, shieldFollowTarget = shieldFollowTarget,

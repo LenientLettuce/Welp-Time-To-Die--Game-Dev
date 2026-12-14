@@ -8,24 +8,35 @@ namespace WelpTimeToDie.Levels
     {
         private readonly IReadOnlyList<TerrainFeature> features;
         private readonly bool[] opened;
+        private readonly HashSet<Vector3Int> permanentlyRemoved;
         private readonly HashSet<Vector3Int> removed = new HashSet<Vector3Int>();
         public int Revision { get; private set; }
         public IReadOnlyList<TerrainFeature> Features => features;
         public bool IsOpen(int index) => opened[index];
-        public bool IsRemoved(Vector3Int cell) => removed.Contains(cell);
+        public bool IsRemoved(Vector3Int cell) => permanentlyRemoved.Contains(cell) || removed.Contains(cell);
 
         public TerrainFeatureState(IReadOnlyList<TerrainFeature> features)
         {
             this.features = features;
             opened = new bool[features.Count];
+            permanentlyRemoved = new HashSet<Vector3Int>();
+            for (int i = 0; i < features.Count; i++)
+            {
+                if (features[i].Kind != TerrainFeatureKind.OpenSpikePit && features[i].Kind != TerrainFeatureKind.OpenPassage) continue;
+                opened[i] = true;
+                permanentlyRemoved.UnionWith(features[i].Cells);
+            }
         }
-        public TerrainFeatureState Copy()
+        private TerrainFeatureState(TerrainFeatureState source)
         {
-            var copy = new TerrainFeatureState(features) { Revision = Revision };
-            System.Array.Copy(opened, copy.opened, opened.Length);
-            copy.removed.UnionWith(removed);
-            return copy;
+            features = source.features;
+            opened = (bool[])source.opened.Clone();
+            permanentlyRemoved = source.permanentlyRemoved;
+            removed.UnionWith(source.removed);
+            Revision = source.Revision;
         }
+
+        public TerrainFeatureState Copy() => new TerrainFeatureState(this);
 
         public bool Evaluate(Bounds playerInBlocks, float verticalVelocity, float revealDistance)
         {
