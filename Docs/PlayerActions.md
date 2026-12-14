@@ -36,16 +36,21 @@ which the preview traces before commitment. Ground movement can step up one
 block. Bodies stop at terrain, tunnel ceilings, each other, and map boundaries.
 Solid rock blocks melee. Vertically clear airborne bodies can pass.
 
-The integrated code is in `Assets/Scripts/Arena`; its existing namespace and
-assembly names (`WelpTimeToDie.RectanglePrototype`) remain stable:
+The arena code is in `Assets/Scripts/Arena` and uses the
+`WelpTimeToDie.RectanglePrototype` assembly.
 
-- RectangleCombat / RectangleFighter: combat, AI, cooldowns, copied state.
-- RectangleTerrain: swept block collision and copied tunnel/pit state.
-- RectanglePlan: next-decision snapshots shared by preview and Go.
-- RectangleArena: input, playback, pause/step, seed reset, and HUD binding.
-- RectangleStage: rectangle visuals, hit feedback, and golem presentation.
-- GolemPhysicsAnimator: Abbas's spring/torque solver, advanced only during
-  playback or explicit frame steps. Preview saves/restores the solver state.
+| Folder | Responsibility | Start here |
+| --- | --- | --- |
+| `Encounter` | Input, action selection, playback and preview lifecycle | `RectangleArena` connects the scene to `ArenaActionSelection` and `ArenaPreview`. |
+| `Simulation` | Combat frames, move rules, enemy decisions and copied terrain state | `RectangleCombat.Step` shows the order of operations. The other `RectangleCombat.*.cs` files hold rules by responsibility. |
+| `Presentation` | HUD controls, actor drawing, attack effects and ghost rendering | `ArenaHud` builds the controls. `RectangleStage` draws live snapshots. |
+| `Animation` | Character poses and spring rigs | `PlayerPhysicsAnimator.Poses.cs` contains the player's move poses. `GolemPhysicsAnimator` owns the golem rig. |
+
+To trace a move, start at `RectangleArena.Select`. The action selection builds
+a `RectanglePlan` by running the simulation on a copy of the live encounter.
+The preview draws that plan, and Go applies copies of those same frames to the
+live encounter. Terrain generation and camera input live in
+`Assets/Scripts/Gameplay`.
 
 The Golem in Main has 10 HP and a 2.7-unit-tall collision body. It moves at
 150% of its previous speed and advances during melee windups. Windup duration
@@ -54,12 +59,13 @@ and HP. The golem's imported Animator is disabled, and the scaled physics rig
 is aligned to the logical feet.
 MainCharacter, Mimic, and Stick_Figure art remains under `Assets/Sprites`.
 
-`Assets/UI/Combat/ArenaHud.uxml` and `.uss` define the UI. MapHudPresenter binds
-seeds/recenter; MapCameraInput excludes HUD interactions from map navigation.
-HUD clicks do not change combat facing.
+`RectangleArena.Presentation.cs` updates the live HUD. The arena binds the seed
+and recenter controls and gives `MapCameraInput` the HUD hit test.
 
 `Assets/Tests/Arena/EditMode` covers original combat rules, stepped terrain,
 tall walls, fast knockback, tunnel ceilings, solid-rock occlusion, pit-preview
-isolation, and seeded rehearsal/commit agreement. `AgentScripts/VerifyMergedMain.cs`
+isolation, and seeded rehearsal/commit agreement. The Play Mode arena test
+checks that preview and frame stepping use the same plan in Main.
+`AgentScripts/VerifyMergedMain.cs`
 exercises real UI submission, bone freeze/restoration, Go agreement, frame stepping,
 seed controls, golem alignment, and camera controls in the live Editor.

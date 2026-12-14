@@ -1,0 +1,433 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+using WelpTimeToDie.Cameras;
+using WelpTimeToDie.Levels;
+
+namespace WelpTimeToDie.RectanglePrototype
+{
+    [ExecuteAlways]
+    public sealed partial class RectangleArena : MonoBehaviour
+    {
+        [SerializeField] private RectangleStage stage;
+        [SerializeField] private Font hudFont;
+        [SerializeField] private ProceduralTerrainMap terrain;
+        [SerializeField] private MapCameraController mapCamera;
+
+        private readonly ArenaAnalytics analytics = new ArenaAnalytics();
+        private readonly ArenaActionSelection action = new ArenaActionSelection();
+        private readonly ArenaPreview preview = new ArenaPreview();
+
+        private RectangleCombat world;
+        private FighterClass? playerClass;
+        private RectanglePlan plan;
+        private TerrainHeightMap initialMap;
+        private TerrainFeatureState initialTerrain;
+        private bool runtimeHud;
+        private MapCameraInput mapInput;
+        private ArenaHud hud;
+
+        private RectangleCombat playbackOrigin;
+        private RectanglePlan activePlan;
+        private int playbackIndex;
+        private double playbackTime;
+        private bool playing;
+        private bool paused;
+
+        public RectangleCombat World => world;
+        public RectanglePlan CurrentPlan => plan;
+        public bool IsPlaying => playing;
+        public bool IsWatching => preview.Visible;
+        public bool IsPaused => paused;
+
+        private bool Choosing => !playing && world != null && !world.Finished && world.Player.IsReady;
+        private bool UsesMovementAim => action.UsesMovementAim(world.Player);
+        private bool IsArcanePush => action.IsArcanePush(world.Player);
+
+        private void OnEnable()
+        {
+            if (stage == null || hudFont == null || !gameObject.scene.IsValid()) return;
+            hud = new ArenaHud(transform, hudFont);
+            if (terrain != null) terrain.Generated += OnMapGenerated;
+            if (!Application.IsPlaying(gameObject))
+            {
+                RefreshEditorHud();
+                return;
+            }
+
+            runtimeHud = true;
+            if (EventSystem.current == null)
+            {
+                var inputSystem = new GameObject("Combat HUD Input", typeof(EventSystem), typeof(InputSystemUIInputModule));
+                inputSystem.transform.SetParent(hud.Root, false);
+            }
+            foreach (var pair in hud.Moves)
+            {
+                var move = pair.Key;
+                pair.Value.onClick.AddListener(() => Select(move));
+            }
+            hud.Go.onClick.AddListener(Commit);
+            hud.Preview.onClick.AddListener(TogglePreview);
+            hud.Reset.onClick.AddListener(Restart);
+            hud.Rematch.onClick.AddListener(Restart);
+            hud.Barbarian.onClick.AddListener(() => SelectClass(FighterClass.Barbarian));
+            hud.Wizard.onClick.AddListener(() => SelectClass(FighterClass.Wizard));
+            hud.Pause.onClick.AddListener(TogglePlaybackPause);
+            hud.StepFrame.onClick.AddListener(StepFrame);
+            hud.AimLeft.onClick.AddListener(() => Aim(-1));
+            hud.AimRight.onClick.AddListener(() => Aim(1));
+            hud.Dial.AimChanged += SetMovementAim;
+            hud.BlockDuration.onValueChanged.AddListener(_ => RefreshPrediction());
+            hud.PushStrength.onValueChanged.AddListener(_ => RefreshPrediction());
+            hud.Recommendation.onClick.AddListener(UseRecommendedBlock);
+            hud.Generate.onClick.AddListener(() => { terrain?.Generate(hud.Seed.text); mapCamera?.RecenterOnPlayer(); });
+            hud.Randomize.onClick.AddListener(() => { terrain?.GenerateRandomMap(); mapCamera?.RecenterOnPlayer(); });
+            hud.Recenter.onClick.AddListener(() => mapCamera?.RecenterOnPlayer());
+
+            mapInput = mapCamera != null ? mapCamera.GetComponent<MapCameraInput>() : null;
+            if (mapInput != null)
+            {
+                mapInput.IsPointerOverHud = hud.Contains;
+                mapInput.IsRightClickCaptured = point => Choosing && action.TargetsEnemies && hud.SpellTargetAt(point) > 0;
+            }
+            Application.wantsToQuit += FinishRunOnQuit;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged += FinishRunOnPlayModeExit;
+#endif
+            world = null;
+            plan = null;
+            playerClass = null;
+            Restart("game_start");
+        }
+
+        public void Aim(float facing)
+        {
+            if (!Choosing || action.TargetsEnemies || IsArcanePush || action.Move == CombatMove.FlyUp) return;
+
+            if (UsesMovementAim)
+            {
+                float direction = facing < 0 ? -1 : 1;
+                SetMovementAim(new Vector2(direction * action.MovementAim.magnitude, 0));
+            }
+            else if (action.SetDirection(facing))
+            {
+                RefreshPrediction();
+            }
+        }
+
+        private void SetMovementAim(Vector2 aim)
+        {
+            if (Choosing && UsesMovementAim && action.SetMovementAim(aim)) RefreshPrediction();
+        }
+
+        public void StepFrame()
+        {
+            if (world == null || world.Finished) return;
+            if (!playing && plan == null)
+            {
+                var next = world.Copy();
+                next.Step();
+                next.PlanEnemies();
+                ApplyCombatFrame(next);
+                paused = true;
+                RefreshPrediction();
+                stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
+                return;
+            }
+            if (!playing) Commit();
+            if (!playing) return;
+            paused = true;
+            AdvancePlanFrame();
+            playbackTime = 0;
+            if (playbackIndex == activePlan.Frames.Count) FinishPlayback();
+            else Render();
+            stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
+        }
+
+        public void Restart() => Restart("reset");
+
+        public void SelectClass(FighterClass character)
+        {
+            if (!runtimeHud || playing || playerClass == character) return;
+            if (character != FighterClass.Barbarian && character != FighterClass.Wizard) return;
+            playerClass = character;
+            Restart("character_changed");
+        }
+
+        private void OnMapGenerated()
+        {
+            if (runtimeHud) Restart("map_changed");
+            else RefreshEditorHud();
+        }
+
+        private void RefreshEditorHud()
+        {
+            if (hud == null) return;
+            world = CreateStartingWorld(false);
+            action.Select(CombatMove.Punch);
+            plan = null;
+            Render();
+        }
+
+        private void Restart(string reason)
+        {
+            analytics.EndRun(reason);
+            preview.Hide(stage, terrain);
+            paused = false;
+            world = CreateStartingWorld(true);
+            stage.ResetRig();
+            action.Reset(world.Player);
+            hud.BlockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
+            hud.PushStrength.SetValueWithoutNotify(60);
+            playing = false;
+            activePlan = null;
+            playbackTime = 0;
+            if (Application.isPlaying) analytics.StartRun(world, reason);
+            RefreshPrediction();
+            mapCamera?.FollowPlayer(stage.PlayerFollowTarget);
+        }
+
+        private RectangleCombat CreateStartingWorld(bool restoreTerrain)
+        {
+            var world = RectangleCombat.CreateGolemPair(playerClass ?? FighterClass.Barbarian);
+            if (terrain != null && terrain.HeightMap != null)
+            {
+                if (restoreTerrain)
+                {
+                    if (initialMap != terrain.HeightMap)
+                    {
+                        initialMap = terrain.HeightMap;
+                        initialTerrain = terrain.Features.State.Copy();
+                    }
+                    terrain.Features.RestoreCommitted(initialTerrain);
+                }
+                world.Terrain = new RectangleTerrain(terrain);
+                float center = terrain.Layout.WorldBounds.center.x;
+                world.Player.X = center - 1.5f;
+                world.Player.Y = world.Terrain.Surface(world.Player.X);
+                world.Player.TerrainGrounded = true;
+                world.PositionGolemPair();
+            }
+            else stage.SetStartingPositions(world);
+            world.SetUpMapEncounter();
+            return world;
+        }
+
+        public void Select(CombatMove move)
+        {
+            if (playing || world == null || world.Finished || action.Move == move) return;
+            if (playerClass.HasValue && world.Player.Class != playerClass.Value) return;
+
+            action.Select(move);
+            RefreshPrediction();
+        }
+
+        private void TogglePreview()
+        {
+            preview.Toggle();
+            ArenaHud.Label(hud.Preview, preview.Enabled ? "[x] Preview" : "[ ] Preview");
+            if (!preview.Enabled && preview.Visible) preview.Hide(stage, terrain);
+        }
+
+        private void UseRecommendedBlock()
+        {
+            if (action.RecommendedBlockFrames > 0) hud.BlockDuration.value = action.RecommendedBlockFrames;
+        }
+
+        private void RefreshPrediction()
+        {
+            if (world == null) return;
+
+            plan = action.CreatePlan(world, (int)hud.BlockDuration.value, hud.PushStrength.value / 100f, Choosing);
+            Render();
+        }
+
+        public void Commit()
+        {
+            if (playing)
+            {
+                if (paused) TogglePlaybackPause();
+                return;
+            }
+            if (world == null || plan == null) return;
+            activePlan = plan;
+            playbackOrigin = world;
+            playing = true;
+            paused = false;
+            playbackIndex = 0;
+            playbackTime = 0;
+            Render();
+        }
+
+        private void TogglePlaybackPause()
+        {
+            if (!playing) return;
+            paused = !paused;
+            Render();
+        }
+
+        private void FinishPlayback()
+        {
+            if (activePlan.StartedMove == CombatMove.MagicHit || activePlan.StartedMove == CombatMove.Charm)
+                action.ClearSpellTargets();
+            playing = paused = false;
+            activePlan = null;
+            playbackTime = 0;
+            RefreshPrediction();
+        }
+        private bool AdvancePlanFrame()
+        {
+            var next = activePlan.Frames[playbackIndex];
+            bool impact = false;
+            for (int i = 0; i < world.Fighters.Count; i++) impact |= next.Fighters[i].Health < world.Fighters[i].Health;
+            if (playbackIndex == 0) analytics.RecordMove(world.Player, activePlan.StartedMove);
+            playbackIndex++;
+            ApplyCombatFrame(next.Copy());
+            return impact;
+        }
+
+        private void ApplyCombatFrame(RectangleCombat next)
+        {
+            var previous = world;
+            world = next;
+            analytics.RecordFrame(previous, next);
+        }
+
+        private void Update()
+        {
+            if (!runtimeHud) return;
+            analytics.SendStartupEvents();
+            if (world == null) return;
+            if (HandleKeyboardInput()) return;
+            if (!playing)
+            {
+                HandleArenaPointerInput();
+                preview.Update(stage, terrain, world, plan, Time.unscaledDeltaTime);
+                return;
+            }
+            if (paused) { Render(); return; }
+            stage.AdvanceRig(Time.unscaledDeltaTime);
+            playbackTime += Time.unscaledDeltaTime;
+            while (playing && playbackTime >= 1d / RectangleStage.PlaybackRate)
+            {
+                playbackTime -= 1d / RectangleStage.PlaybackRate;
+                bool impact = AdvancePlanFrame();
+                if (playbackIndex == activePlan.Frames.Count)
+                {
+                    FinishPlayback();
+                    break;
+                }
+                else Render();
+                if (impact) { playbackTime = -0.065; break; }
+            }
+            if (playing) Render();
+        }
+
+        private bool HandleKeyboardInput()
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null || hud.Seed.isFocused) return false;
+
+            if (keyboard.rKey.wasPressedThisFrame)
+            {
+                Restart();
+                return true;
+            }
+
+            var focused = EventSystem.current?.currentSelectedGameObject;
+            if (keyboard.enterKey.wasPressedThisFrame && (focused == null || focused.GetComponent<Button>() == null))
+                Commit();
+            return false;
+        }
+
+        private void HandleArenaPointerInput()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || !Choosing) return;
+
+            bool leftClick = mouse.leftButton.wasPressedThisFrame;
+            if (!leftClick && !mouse.rightButton.wasPressedThisFrame) return;
+
+            var camera = stage.ArenaCamera;
+            Vector2 screen = mouse.position.ReadValue();
+            if (!camera.pixelRect.Contains(screen) || hud.Contains(screen)) return;
+
+            if (action.TargetsEnemies)
+            {
+                if (action.ChangeSpellTarget(world, hud.SpellTargetAt(screen), leftClick)) RefreshPrediction();
+                return;
+            }
+
+            if (!leftClick || IsArcanePush || action.Move == CombatMove.FlyUp) return;
+
+            Vector3 point = camera.ScreenToWorldPoint(new Vector3(screen.x, screen.y, 10));
+            if (!UsesMovementAim)
+            {
+                Aim(point.x < world.Player.X ? -1 : 1);
+                return;
+            }
+
+            Vector2 offset = (Vector2)point - RectangleCombat.CorePosition(world.Player);
+            if (offset.sqrMagnitude > 0.001f)
+                SetMovementAim(offset.normalized * action.MovementAim.magnitude);
+        }
+
+        private void LateUpdate()
+        {
+            if (!Application.IsPlaying(gameObject) || world == null || hud == null) return;
+            hud.ShowSpellTargets(world, stage, Choosing && action.TargetsEnemies && world.CanStart(0, action.Move),
+                action.Move == CombatMove.MagicHit, action.SpellTargets);
+            if (mapCamera == null) return;
+            hud.Recenter.gameObject.SetActive(mapCamera.IsBrowsing);
+            float height = hud.Root.rect.height;
+            if (height <= 0) return;
+            var lowerPanel = hud.Advanced.gameObject.activeSelf ? hud.Advanced : hud.Footer;
+            float bottom = (lowerPanel.offsetMax.y + 6f) / height;
+            float top = 1f + (hud.Header.offsetMin.y - 6f) / height;
+            Vector2 enemyBounds = stage.EnemyVerticalBounds;
+            mapCamera.SetCombatFraming(new Vector2(Mathf.Clamp01(bottom), Mathf.Clamp01(top)),
+                new Vector2(world.Player.Y, enemyBounds.x),
+                new Vector2(world.Player.BodyHeight, enemyBounds.y - enemyBounds.x));
+        }
+
+        private bool FinishRunOnQuit()
+        {
+            analytics.EndRun("quit");
+            return true;
+        }
+
+#if UNITY_EDITOR
+        private void FinishRunOnPlayModeExit(UnityEditor.PlayModeStateChange state)
+        {
+            if (state == UnityEditor.PlayModeStateChange.ExitingPlayMode) FinishRunOnQuit();
+        }
+#endif
+
+        private void OnDisable()
+        {
+            Application.wantsToQuit -= FinishRunOnQuit;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= FinishRunOnPlayModeExit;
+#endif
+            if (mapInput != null)
+            {
+                mapInput.IsPointerOverHud = null;
+                mapInput.IsRightClickCaptured = null;
+            }
+            if (terrain != null) terrain.Generated -= OnMapGenerated;
+            if (runtimeHud)
+            {
+                analytics.EndRun("arena_closed");
+                preview.Hide(stage, terrain);
+            }
+            runtimeHud = false;
+            playing = false;
+            displayedSeed = null;
+            world = null;
+            hud?.Dispose();
+            hud = null;
+        }
+    }
+}

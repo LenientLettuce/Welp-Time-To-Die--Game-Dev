@@ -56,18 +56,10 @@ namespace WelpTimeToDie.Levels
         {
             if (terrainRenderer == null || boundaries == null)
                 throw new InvalidOperationException("Assign the terrain renderer and map boundaries.");
-            HeightMap = new TerrainHeightGenerator().Generate(settings, seed);
-            HeightMap = TerrainFoundationBuilder.Expand(HeightMap, featureSettings, out int foundationRows);
-            var features = new TerrainFeatureGenerator().Generate(HeightMap, featureSettings);
-            int requiredHeight = HeightMap.Height;
-            for (int x = 0; x < HeightMap.Width; x++)
-                requiredHeight = Mathf.Max(requiredHeight, HeightMap.GetColumnHeight(x) + Mathf.Clamp(featureSettings.backgroundHeight, 0, 64) + 1);
-            if (requiredHeight != HeightMap.Height)
-            {
-                var heights = new int[HeightMap.Width];
-                for (int x = 0; x < heights.Length; x++) heights[x] = HeightMap.GetColumnHeight(x);
-                HeightMap = new TerrainHeightMap(heights, requiredHeight, seed);
-            }
+            var baseMap = new TerrainHeightGenerator().Generate(settings, seed);
+            var foundedMap = TerrainFoundationBuilder.Expand(baseMap, featureSettings, out int foundationRows);
+            var features = new TerrainFeatureGenerator().Generate(foundedMap, featureSettings);
+            HeightMap = AddBackgroundHeadroom(foundedMap, featureSettings.backgroundHeight, seed);
             currentSeed = HeightMap.Seed;
             var cells = new BoundsInt(-HeightMap.Width / 2, -settings.BaseGroundHeight - foundationRows, 0, HeightMap.Width, HeightMap.Height, 1);
             Layout.SetPlayableCells(cells);
@@ -82,6 +74,20 @@ namespace WelpTimeToDie.Levels
             boundaries.Rebuild(Layout.WorldBounds);
             Physics2D.SyncTransforms();
             Generated?.Invoke();
+        }
+
+        private static TerrainHeightMap AddBackgroundHeadroom(TerrainHeightMap map, int requestedBackgroundHeight, string seed)
+        {
+            int backgroundHeight = Mathf.Clamp(requestedBackgroundHeight, 0, 64);
+            int requiredHeight = map.Height;
+            for (int x = 0; x < map.Width; x++)
+                requiredHeight = Mathf.Max(requiredHeight, map.GetColumnHeight(x) + backgroundHeight + 1);
+            if (requiredHeight == map.Height) return map;
+
+            var heights = new int[map.Width];
+            for (int x = 0; x < heights.Length; x++)
+                heights[x] = map.GetColumnHeight(x);
+            return new TerrainHeightMap(heights, requiredHeight, seed);
         }
 
         public float GetSurfaceHeight(float worldX, float halfWidth = 0f)

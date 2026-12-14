@@ -1,8 +1,29 @@
-# Main gameplay scene
+# Level flow
 
-Open `Assets/Scenes/Main.unity` and press Play. Main combines procedural terrain,
-the arena combat moves and AI, the rectangle player, and Abbas's rigged golem.
-It remains the first enabled build scene and retains its original asset GUID.
+The game starts in `LevelSelect.unity`. Open that scene and press Play to test the
+whole flow, or open any level directly to work on it.
+
+| Menu option | Scene | Gameplay |
+| --- | --- | --- |
+| Tutorial | `Tutorial.unity` | Placeholder for teaching the controls |
+| Level 1 | `Main.unity` | Existing procedural map and arena combat |
+| Final Boss | `FinalBoss.unity` | Placeholder for the final encounter |
+
+Build Profiles controls the startup scene and which scenes are included in the
+build. The selector buttons store their destination scene paths in their On Click
+events. `Assets/Scripts/LevelFlow/SceneNavigator.cs` loads those scenes
+asynchronously and ignores repeat clicks while a transition is in progress.
+Each level has an instance of `Assets/UI/LevelFlow/ReturnToLevelSelect.prefab`.
+
+To build out a placeholder, open its scene and replace the Placeholder canvas with
+its gameplay setup. Keep the return prefab and a single EventSystem. For a new
+level, add its scene to Build Profiles and wire a button in `LevelSelect.unity`
+to the scene path.
+
+## Level 1 controls
+
+Main combines procedural terrain, the arena combat moves and AI, the rectangle
+player, and Abbas's rigged golem.
 
 Choose Move, Punch, Uppercut, Kick, Dash kick, Block, or Wait. Click the world to
 face left/right, Watch preview to rehearse, and Go to commit the same snapshots.

@@ -1,0 +1,157 @@
+using UnityEngine;
+using UnityEngine.EventSystems;
+using WelpTimeToDie.Levels;
+
+namespace WelpTimeToDie.RectanglePrototype
+{
+    public sealed partial class RectangleArena
+    {
+        private TerrainFeatureState renderedTerrain;
+        private string displayedSeed;
+
+        private string EnemyIntent(RectangleFighter enemy)
+        {
+            var enemyMove = RectangleCombat.Spec(enemy, enemy.Move);
+            int untilStrike = enemyMove.Startup - enemy.Elapsed;
+            return !enemy.IsAlive ? "Defeated" : enemy.Charmed ? $"Charmed · {enemy.CharmedUntil - world.Frame}f"
+                : enemy.Stun > 0 ? $"Stunned · {enemy.Stun}f"
+                : enemy.Move == CombatMove.None ? "Ready"
+                : untilStrike > 0 ? $"{enemyMove.Name} · hits in {untilStrike}f"
+                : enemyMove.Damage > 0 && enemy.Elapsed >= enemyMove.Startup + enemyMove.Active ? $"Recovering · {enemy.Remaining}f"
+                : $"{enemyMove.Name} · {enemy.Remaining}f left";
+        }
+
+
+        private void Render()
+        {
+            hud.ShowFighters(world.Fighters, EnemyIntent);
+            RenderResult();
+            bool choosing = Choosing;
+            hud.Barbarian.interactable = hud.Wizard.interactable = runtimeHud && !playing;
+            ArenaHud.Selected(hud.Barbarian, world.Player.Class == FighterClass.Barbarian);
+            ArenaHud.Selected(hud.Wizard, world.Player.IsWizardPlayer);
+            RenderMoveButtons(choosing);
+            ArenaHud.Label(hud.Go, paused ? "Resume >" : !world.Player.IsReady && !world.Finished ? "Continue >" : "Execute move >");
+            hud.Go.interactable = playing ? paused : plan != null;
+            ArenaHud.Label(hud.Pause, paused ? "Resume" : "Pause");
+            hud.Pause.interactable = playing;
+            hud.Feedback.text = playing ? (paused ? "Playback paused" : "Resolving move")
+                : choosing && action.TargetsEnemies && world.CanStart(0, action.Move)
+                    ? action.Move == CombatMove.Charm ? "Left-click an enemy to charm" : $"{action.AssignedMissiles}/3 missiles · left-click + / right-click −"
+                : choosing && plan == null ? "Choose an available move" : string.Empty;
+            hud.AimLeft.interactable = hud.AimRight.interactable = choosing && !action.TargetsEnemies && !IsArcanePush && action.Move != CombatMove.FlyUp;
+            RenderBlockControls(choosing);
+            float facing = RenderMovementControls(choosing);
+            hud.FrameCount.text = $"Frame {world.Frame} / {RectangleCombat.FramesPerSecond} Hz combat";
+            hud.Generate.interactable = hud.Randomize.interactable = !playing;
+            hud.Recenter.gameObject.SetActive(mapCamera != null && mapCamera.IsBrowsing);
+            if (terrain != null && displayedSeed != terrain.CurrentSeed)
+            {
+                displayedSeed = terrain.CurrentSeed;
+                hud.MapInfo.text = $"{terrain.Settings.WidthInBlocks} x {terrain.Settings.HeightInBlocks} blocks  |  Current seed {displayedSeed}";
+                hud.Seed.SetTextWithoutNotify(displayedSeed);
+            }
+            if (!Application.IsPlaying(gameObject)) return;
+            RectangleCombat nextVisual = playing && playbackIndex < activePlan.Frames.Count
+                ? activePlan.Frames[playbackIndex] : null;
+            if (terrain != null && world.Terrain != null && renderedTerrain != world.Terrain.State)
+            {
+                terrain.Features.RestoreCommitted(world.Terrain.State);
+                renderedTerrain = world.Terrain.State;
+                preview.InvalidateTerrain();
+            }
+            stage.Draw(world, choosing && !action.TargetsEnemies && !IsArcanePush && action.Move != CombatMove.FlyUp ? facing : 0,
+                playing ? playbackOrigin : null,
+                nextVisual, Mathf.Clamp01((float)playbackTime * RectangleStage.PlaybackRate));
+            if ((playing || plan == null) && preview.Visible) preview.Hide(stage, terrain);
+        }
+
+        private void RenderMoveButtons(bool choosing)
+        {
+            foreach (var pair in hud.Moves)
+            {
+                bool wizardMove = pair.Key == CombatMove.Special || pair.Key == CombatMove.MagicHit ||
+                    pair.Key == CombatMove.Charm || pair.Key == CombatMove.FlyUp;
+                bool meleeMove = pair.Key == CombatMove.Punch || pair.Key == CombatMove.Uppercut ||
+                    pair.Key == CombatMove.Kick || pair.Key == CombatMove.DashKick ||
+                    pair.Key == CombatMove.Sweep || pair.Key == CombatMove.Heavy;
+                pair.Value.gameObject.SetActive(wizardMove ? world.Player.IsWizardPlayer : !meleeMove || !world.Player.IsWizardPlayer);
+                var move = RectangleCombat.Spec(world.Player, pair.Key);
+                int recharge = world.Player.Cooldowns[(int)pair.Key];
+                int duration = pair.Key == CombatMove.Block && !world.Player.IsWizardPlayer
+                    ? (int)hud.BlockDuration.value : Mathf.Max(1, move.Duration);
+                string name = pair.Key == CombatMove.Wait ? "Wait" : move.Name;
+                string cost = pair.Key == CombatMove.MagicHit
+                    ? (action.AssignedMissiles > 0 ? $"{RectangleCombat.MissileCastFrames(action.AssignedMissiles)}f" : "7–13f")
+                    : $"{duration}f";
+                ArenaHud.Label(pair.Value, recharge > 0 ? $"{name}  {recharge}f CD" : $"{name}  {cost}");
+                pair.Value.interactable = choosing && world.CanStart(0, pair.Key);
+                ArenaHud.Selected(pair.Value, action.Move == pair.Key);
+            }
+        }
+
+        private void RenderBlockControls(bool choosing)
+        {
+            bool showBlock = action.Move == CombatMove.Block && !world.Finished;
+            hud.Block.SetActive(showBlock);
+            hud.BlockDuration.gameObject.SetActive(!IsArcanePush);
+            hud.PushStrength.gameObject.SetActive(IsArcanePush);
+            hud.Recommendation.gameObject.SetActive(!IsArcanePush);
+            hud.BlockDuration.interactable = hud.PushStrength.interactable = choosing;
+            if (showBlock)
+            {
+                hud.BlockTitle.text = IsArcanePush ? "SHOCKWAVE STRENGTH" : "BLOCK DURATION";
+                int duration = (int)hud.BlockDuration.value;
+                hud.BlockReadout.text = IsArcanePush ? $"{hud.PushStrength.value:0}% strength"
+                    : $"{duration}f guard / {RectangleCombat.BlockRecharge(duration)}f recharge";
+                ArenaHud.Label(hud.Recommendation, action.RecommendedBlockFrames > 0 ? $"Use recommended {action.RecommendedBlockFrames}f"
+                    : world.Player.Cooldowns[(int)CombatMove.Block] > 0 ? "Block is recharging" : "No blockable hit forecast");
+                hud.Recommendation.interactable = choosing && action.RecommendedBlockFrames > 0;
+            }
+        }
+
+        private float RenderMovementControls(bool choosing)
+        {
+            hud.Movement.SetActive(UsesMovementAim && !world.Finished);
+            hud.Dial.Interactable = choosing && plan != null;
+            float facing = action.Direction;
+            bool horizontalAim = true;
+            if (UsesMovementAim)
+            {
+                Vector2 aim = action.MovementAim;
+                Vector2 unit = aim.normalized;
+                facing = Mathf.Abs(unit.x) > 0.01f ? Mathf.Sign(unit.x) : world.Player.Facing;
+                horizontalAim = Mathf.Abs(unit.y) < 0.01f;
+                int degrees = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(unit.y, unit.x) * Mathf.Rad2Deg, 360f)) % 360;
+                hud.MovementTitle.text = RectangleCombat.Spec(world.Player, action.Move).Name;
+                hud.MovementReadout.text = action.Move == CombatMove.FlyUp ? $"{Mathf.RoundToInt(aim.magnitude * 100f)}% lift"
+                    : $"{degrees}° / {Mathf.RoundToInt(aim.magnitude * 100f)}% power";
+                hud.Dial.SetAim(aim);
+            }
+            ArenaHud.Selected(hud.AimLeft, horizontalAim && facing < 0);
+            ArenaHud.Selected(hud.AimRight, horizontalAim && facing > 0);
+            return facing;
+        }
+
+        private void RenderResult()
+        {
+            bool finished = world.Finished && !playing;
+            if (finished == hud.Result.activeSelf) return;
+            hud.Result.SetActive(finished);
+            if (!finished)
+            {
+                if (EventSystem.current?.currentSelectedGameObject == hud.Rematch.gameObject)
+                    EventSystem.current.SetSelectedGameObject(null);
+                return;
+            }
+
+            hud.ResultTitle.text = world.Lost ? "You Lose" : "You Win";
+            hud.ResultTitle.color = world.Lost ? new Color32(255, 192, 117, 255) : new Color32(116, 228, 246, 255);
+            hud.ResultDetails.text = world.Lost
+                ? "You fell before completing the run."
+                : world.HasFinishPoint ? $"You reached the exit with {world.Player.Health} HP."
+                : $"Both golems fell. You finished with {world.Player.Health} HP.";
+            hud.Rematch.Select();
+        }
+    }
+}

@@ -20,7 +20,7 @@ jump toward a higher opponent or past a tall obstacle.
 
 Generation and tilemap ownership remain in `Assets/Scripts/Gameplay/Level`.
 The immutable height map and copied TerrainFeatureState feed RectangleTerrain
-in `Assets/Scripts/Arena`. Each combat snapshot owns its feature state. Preview
+in `Assets/Scripts/Arena/Simulation`. Each combat snapshot owns its feature state. Preview
 draws a temporary future tilemap; commit applies that state to the live tilemap
 and collider. Cancelling or completing preview restores committed terrain.
 
