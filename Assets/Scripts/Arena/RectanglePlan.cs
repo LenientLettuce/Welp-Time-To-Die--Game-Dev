@@ -25,12 +25,19 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public static RectanglePlan Create(RectangleCombat live, CombatMove move, float aimX, float aimY, float strength,
             int blockFrames = RectangleCombat.DefaultBlockFrames)
+            => Create(live, move, aimX, aimY, strength, blockFrames, null);
+
+        public static RectanglePlan Create(RectangleCombat live, CombatMove move, float aimX, float aimY, float strength,
+            int blockFrames, IReadOnlyDictionary<int, int> spellTargets)
         {
             if (live.Finished || (live.Player.IsReady && !live.CanStart(0, move))) return null;
             var simulation = live.Copy();
             var plan = new RectanglePlan { MoveName = live.Player.IsReady ? RectangleCombat.Spec(live.Player, move).Name : "Finish move" };
-            if (simulation.Player.IsReady && simulation.Start(0, move, aimX, aimY, strength, blockFrames))
+            if (simulation.Player.IsReady)
+            {
+                if (!simulation.Start(0, move, aimX, aimY, strength, blockFrames, spellTargets)) return null;
                 plan.StartedMove = move;
+            }
             for (int frame = 0; frame < RectangleCombat.PreviewFrames; frame++)
             {
                 simulation.Step();
@@ -44,9 +51,10 @@ namespace WelpTimeToDie.RectanglePrototype
                     simulation.Fighters[i].Health;
             float taken = live.Player.Health - simulation.Player.Health;
             bool multipleEnemies = simulation.Fighters.Count > 2;
-            bool golemPair = simulation.Fighters.Count == 3 && live.Fighters[1].IsGolem && live.Fighters[2].IsGolem;
+            bool golemPair = live.Fighters.Count == 3 && simulation.Fighters.Count == 3 &&
+                live.Fighters[1].IsGolem && live.Fighters[2].IsGolem;
             string enemyDamage = golemPair ? $"golems lose {dealt} HP total"
-                : multipleEnemies ? $"enemies lose {dealt} HP total" : "enemy loses {dealt} HP";
+                : multipleEnemies ? $"enemies lose {dealt} HP total" : $"enemy loses {dealt} HP";
             if (simulation.Lost) plan.Summary = "You would die. Try another move.";
             else if (simulation.Won) plan.Summary = simulation.HasFinishPoint ? "You reach the exit. You win."
                 : golemPair ? "Both golems defeated. You win."
@@ -55,22 +63,29 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 var target = simulation.Fighters.Find(fighter => fighter.IsAlive && fighter.Charmed);
                 plan.Summary = target != null
-                    ? $"{target.Name}'s action is cancelled. It stays stunned through your next move."
-                    : "Charm needs a Golem within range and a clear path.";
+                    ? $"{target.Name} fights for you for {RectangleCombat.CharmFrames} combat frames."
+                    : "Charm missed. The target needs a clear line of sight.";
                 if (taken > 0) plan.Summary += $" You lose {taken} HP.";
             }
             else if (dealt > 0 && taken > 0) plan.Summary = $"Trade hits: {enemyDamage}. You lose {taken} HP.";
             else if (dealt > 0) plan.Summary = $"Attack hits: {enemyDamage}. You take no damage.";
             else if (simulation.LastPlayerBlockFrame > live.Frame)
-                plan.Summary = live.Player.IsWizardPlayer && taken == 0
-                    ? "Arcane Ward absorbs the incoming attacks."
-                    : $"You block an attack and lose {taken} HP.";
+                plan.Summary = $"You block an attack and lose {taken} HP.";
             else if (move == CombatMove.Block && taken > 0) plan.Summary = $"You take {taken} HP during this move.";
             else if (taken > 0) plan.Summary = $"You get hit: lose {taken} HP. Try blocking or moving away.";
             else if (!live.Player.IsReady) plan.Summary = "Your move finishes. Ready to choose again.";
             else if (move == CombatMove.FlyUp) plan.Summary = "You rise and evade attacks until the move ends.";
-            else if (live.Player.IsWizardPlayer && move == CombatMove.Dash) plan.Summary = "You dash safely in the aimed direction.";
-            else if (live.Player.IsWizardPlayer && move == CombatMove.Backstep) plan.Summary = "You evade attacks while retreating.";
+            else if (live.Player.IsWizardPlayer && (move == CombatMove.Dash || move == CombatMove.Backstep))
+                plan.Summary = simulation.Player.BlinkFrame > live.Frame ? "You blink to the forecast position." : "Blink destination is blocked.";
+            else if (live.Player.IsWizardPlayer && move == CombatMove.Block) plan.Summary = "Arcane Push sends a shockwave around you.";
+            else if (live.Player.IsWizardPlayer && (move == CombatMove.Special || move == CombatMove.MagicHit))
+            {
+                bool fireball = move == CombatMove.Special;
+                plan.Summary = simulation.Projectiles.Exists(shot => shot.IsFireball == fireball &&
+                    (fireball || shot.MissileTarget >= 0))
+                    ? $"{plan.MoveName} in flight. Travel continues on later frames."
+                    : $"{plan.MoveName} dealt no damage.";
+            }
             else if (move == CombatMove.Sweep) plan.Summary = "Sweep misses. Aim at a nearby grounded enemy.";
             else if (RectangleCombat.Spec(live.Player, move).Damage > 0) plan.Summary = "Attack misses. Face the enemy and move closer.";
             else if (move == CombatMove.Backstep) plan.Summary = "You retreat while still facing the chosen side.";

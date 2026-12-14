@@ -117,12 +117,22 @@ namespace WelpTimeToDie.RectanglePrototype
         }
 
         internal Vector2 ClipBeam(Vector2 start, Vector2 end)
+            => ClipSolidCells(start, end, Vector2.zero, 0);
+
+        internal Vector2 ClipBlink(Vector2 start, Vector2 end, RectangleFighter fighter)
+        {
+            end = RectangleCombat.ClipToBounds(start, end, MinX + fighter.HalfWidth, MinY,
+                MaxX - fighter.HalfWidth, MaxY - fighter.BodyHeight);
+            return ClipSolidCells(start, end, new Vector2(fighter.HalfWidth - Skin, fighter.BodyHeight - Skin), Skin);
+        }
+
+        private Vector2 ClipSolidCells(Vector2 start, Vector2 end, Vector2 body, float bottomInset)
         {
             Vector2 delta = end - start;
-            int left = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(start.x, end.x) - origin.x) / cellSize.x));
-            int right = Mathf.Min(map.Width - 1, Mathf.FloorToInt((Mathf.Max(start.x, end.x) - origin.x) / cellSize.x));
-            int bottom = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(start.y, end.y) - origin.y) / cellSize.y));
-            int top = Mathf.Min(map.Height - 1, Mathf.FloorToInt((Mathf.Max(start.y, end.y) - origin.y) / cellSize.y));
+            int left = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(start.x, end.x) - body.x - origin.x) / cellSize.x));
+            int right = Mathf.Min(map.Width - 1, Mathf.FloorToInt((Mathf.Max(start.x, end.x) + body.x - origin.x) / cellSize.x));
+            int bottom = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(start.y, end.y) + bottomInset - origin.y) / cellSize.y));
+            int top = Mathf.Min(map.Height - 1, Mathf.FloorToInt((Mathf.Max(start.y, end.y) + body.y - origin.y) / cellSize.y));
             float extent = 1;
             for (int c = left; c <= right; c++)
                 for (int r = bottom; r <= top; r++)
@@ -130,10 +140,12 @@ namespace WelpTimeToDie.RectanglePrototype
                     if (!IsSolid(c, r)) continue;
                     float x = origin.x + c * cellSize.x, y = origin.y + r * cellSize.y;
                     float entry = 0, exit = extent;
-                    if (RectangleCombat.Clip(start.x, delta.x, x, x + cellSize.x, ref entry, ref exit) &&
-                        RectangleCombat.Clip(start.y, delta.y, y, y + cellSize.y, ref entry, ref exit))
+                    if (RectangleCombat.Clip(start.x, delta.x, x - body.x, x + cellSize.x + body.x, ref entry, ref exit) &&
+                        RectangleCombat.Clip(start.y, delta.y, y - body.y, y + cellSize.y - bottomInset, ref entry, ref exit))
                         extent = entry;
                 }
+            if (body != Vector2.zero && extent < 1)
+                extent = Mathf.Max(0, extent - 0.002f / delta.magnitude);
             return start + delta * extent;
         }
 

@@ -18,9 +18,9 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public readonly RectTransform Root, Header, Footer, Advanced;
         public readonly GameObject Movement, Block, Result;
-        public readonly TMP_Text MovementTitle, MovementReadout, BlockReadout, ResultTitle, ResultDetails, MapInfo, FrameCount, Feedback;
+        public readonly TMP_Text MovementTitle, MovementReadout, BlockTitle, BlockReadout, ResultTitle, ResultDetails, MapInfo, FrameCount, Feedback;
         public readonly TMP_InputField Seed;
-        public readonly Slider BlockDuration;
+        public readonly Slider BlockDuration, PushStrength;
         public readonly MovementAimDial Dial;
         public readonly Button AimLeft, AimRight, Go, Reset, Rematch, Recommendation, Preview, Generate, Randomize, Recenter, Pause, StepFrame;
         public readonly Button Barbarian, Wizard;
@@ -30,6 +30,8 @@ namespace WelpTimeToDie.RectanglePrototype
         private readonly RectTransform enemyList;
         private readonly List<FighterCard> enemyCards = new List<FighterCard>();
         private readonly FighterCard playerCard;
+        private readonly RectTransform targetLayer;
+        private readonly List<SpellTargetMarker> targetMarkers = new List<SpellTargetMarker>();
 
         public ArenaHud(Transform parent, Font source)
         {
@@ -45,6 +47,7 @@ namespace WelpTimeToDie.RectanglePrototype
             scaler.referenceResolution = new Vector2(1280, 720);
             scaler.matchWidthOrHeight = 0.5f;
             Root.gameObject.AddComponent<GraphicRaycaster>();
+            targetLayer = Fill("Spell targets", Root);
 
             Header = PanelAt("Top HUD", Root, new Vector2(0, 1), new Vector2(1, 1),
                 new Vector2(16, -83), new Vector2(-16, -12));
@@ -109,9 +112,13 @@ namespace WelpTimeToDie.RectanglePrototype
             var block = PanelAt("Block settings", Root, Vector2.one, Vector2.one,
                 new Vector2(-255, -211), new Vector2(-16, -91));
             Block = block.gameObject;
-            MakeText(At("Block duration", block, Vector2.up, Vector2.one,
-                new Vector2(8, -26), new Vector2(-8, -5)), "BLOCK DURATION", 15).color = Cyan;
+            BlockTitle = MakeText(At("Block settings title", block, Vector2.up, Vector2.one,
+                new Vector2(8, -26), new Vector2(-8, -5)), "", 15);
+            BlockTitle.color = Cyan;
             BlockDuration = MakeSlider(block);
+            PushStrength = MakeSlider(block);
+            PushStrength.minValue = 10;
+            PushStrength.maxValue = 100;
             BlockReadout = MakeText(At("Block frames", block, Vector2.zero, Vector2.right,
                 new Vector2(8, 35), new Vector2(-8, 58)), "", 14);
             Recommendation = MakeButton(Strip(block, "Recommended duration", 6, 27), "");
@@ -152,6 +159,41 @@ namespace WelpTimeToDie.RectanglePrototype
         public bool Contains(Vector2 screen) =>
             Hit(Header, screen) || Hit(Footer, screen) || Hit(Advanced, screen) ||
             Hit((RectTransform)Movement.transform, screen) || Hit((RectTransform)Block.transform, screen) || Result.activeSelf;
+
+        public void ShowSpellTargets(RectangleCombat world, RectangleStage stage, bool choosingTargets, bool showCount,
+            IReadOnlyDictionary<int, int> selected)
+        {
+            targetLayer.gameObject.SetActive(choosingTargets);
+            if (!choosingTargets) return;
+            Camera camera = stage.ArenaCamera;
+            int count = world.Fighters.Count - 1;
+            while (targetMarkers.Count < count) targetMarkers.Add(new SpellTargetMarker(this));
+            for (int i = 0; i < targetMarkers.Count; i++)
+            {
+                var marker = targetMarkers[i];
+                bool visible = i < count && world.CanTargetSpell(0, i + 1);
+                marker.Root.gameObject.SetActive(visible);
+                if (!visible) continue;
+                var fighter = world.Fighters[i + 1];
+                float halfWidth = fighter.HalfWidth + (fighter.IsGolem ? 0.25f : 0.14f);
+                Vector3 bottom = camera.WorldToScreenPoint(new Vector3(fighter.X - halfWidth, fighter.Y - 0.1f));
+                Vector3 top = camera.WorldToScreenPoint(new Vector3(fighter.X + halfWidth, stage.SpellTargetTop(i + 1, fighter) + 0.14f));
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(targetLayer, bottom, null, out var min);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(targetLayer, top, null, out var max);
+                marker.Root.anchoredPosition = (min + max) / 2;
+                marker.Root.sizeDelta = max - min;
+                selected.TryGetValue(i + 1, out int assigned);
+                marker.Show(assigned, showCount);
+            }
+        }
+
+        public int SpellTargetAt(Vector2 screen)
+        {
+            if (!targetLayer.gameObject.activeInHierarchy) return -1;
+            for (int i = targetMarkers.Count - 1; i >= 0; i--)
+                if (Hit(targetMarkers[i].Root, screen)) return i + 1;
+            return -1;
+        }
 
         private static bool Hit(RectTransform rect, Vector2 screen) =>
             rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(rect, screen);
@@ -358,6 +400,38 @@ namespace WelpTimeToDie.RectanglePrototype
                 health.text = $"{fighter.Health:0.##}/{fighter.MaxHealth} HP";
                 fill.anchorMax = new Vector2(Mathf.Clamp01(fighter.Health / Mathf.Max(1, fighter.MaxHealth)), 1);
                 if (intent != null) intent.text = status;
+            }
+        }
+
+        private sealed class SpellTargetMarker
+        {
+            public readonly RectTransform Root;
+            private readonly UnityEngine.UI.Image[] edges;
+            private readonly TMP_Text count;
+
+            public SpellTargetMarker(ArenaHud hud)
+            {
+                Root = Rect("Target", hud.targetLayer);
+                Root.anchorMin = Root.anchorMax = Vector2.one * 0.5f;
+                edges = new[]
+                {
+                    Image(At("Top", Root, Vector2.up, Vector2.one, new Vector2(0, -2), Vector2.zero), Color.white, false),
+                    Image(At("Bottom", Root, Vector2.zero, Vector2.right, Vector2.zero, new Vector2(0, 2)), Color.white, false),
+                    Image(At("Left", Root, Vector2.zero, Vector2.up, Vector2.zero, new Vector2(2, 0)), Color.white, false),
+                    Image(At("Right", Root, Vector2.right, Vector2.one, new Vector2(-2, 0), Vector2.zero), Color.white, false)
+                };
+                var panel = At("Missiles assigned", Root, new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                    new Vector2(-10, 2), new Vector2(10, 23));
+                Image(panel, Panel, false);
+                count = hud.MakeText(Fill("Count", panel), "", 15);
+            }
+
+            public void Show(int assigned, bool showCount)
+            {
+                Color color = assigned > 0 ? new Color32(255, 70, 86, 255) : Color.white;
+                foreach (var edge in edges) edge.color = color;
+                count.transform.parent.gameObject.SetActive(assigned > 0 && showCount);
+                count.text = assigned.ToString();
             }
         }
     }

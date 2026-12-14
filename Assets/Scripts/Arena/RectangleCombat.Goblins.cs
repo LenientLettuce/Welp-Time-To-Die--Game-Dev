@@ -63,7 +63,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 CombatMove.Jump => fighter.Goblin == GoblinRole.Axe,
                 CombatMove.Backstep => fighter.Goblin == GoblinRole.Spear,
                 CombatMove.ShieldBash => fighter.Goblin == GoblinRole.Shield &&
-                    !Fighters.Exists(other => other != fighter && other.Goblin != GoblinRole.None && other.IsAlive),
+                    (fighter.Charmed || !Fighters.Exists(other =>
+                        other != fighter && other.Goblin != GoblinRole.None && other.IsAlive && !other.Charmed)),
                 CombatMove.SpearThrust => fighter.Goblin == GoblinRole.Spear && fighter.HasWeapon(Frame),
                 CombatMove.AxeSwing => fighter.Goblin == GoblinRole.Axe && fighter.HasWeapon(Frame),
                 CombatMove.ThrowWeapon => fighter.Goblin != GoblinRole.Shield && fighter.HasWeapon(Frame) &&
@@ -122,7 +123,7 @@ namespace WelpTimeToDie.RectanglePrototype
             var shield = Fighters[3];
             var spear = Fighters[4];
             var axe = Fighters[5];
-            if (shield.IsReady)
+            if (shield.IsReady && !shield.Charmed)
             {
                 float aim = Player.X - shield.X;
                 float follow = shieldFollowTarget - shield.X;
@@ -151,7 +152,7 @@ namespace WelpTimeToDie.RectanglePrototype
             var shield = Fighters[3];
             float shieldDistance = (shield.X - attacker.X) * attacker.Facing;
             float targetDistance = (target.X - attacker.X) * attacker.Facing;
-            return shield.Goblin == GoblinRole.Shield && shield.IsAlive && shield.Facing == -attacker.Facing &&
+            return shield.Goblin == GoblinRole.Shield && shield.IsAlive && !shield.Charmed && shield.Facing == -attacker.Facing &&
                 shieldDistance > 0 && shieldDistance < targetDistance &&
                 OverlapHeight(attacker, shield, 0.2f) && OverlapHeight(shield, target, 0.2f) &&
                 (Terrain == null || Terrain.ClearStrike(attacker, shield));
@@ -160,7 +161,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private void PlanGoblinAttacker(int index, CombatMove armedAttack, RectangleFighter shield)
         {
             var fighter = Fighters[index];
-            if (!fighter.IsAlive) return;
+            if (!fighter.IsAlive || fighter.Charmed) return;
             float dx = Player.X - fighter.X;
             float distance = Math.Abs(dx);
             var aim = CorePosition(Player) - CorePosition(fighter);

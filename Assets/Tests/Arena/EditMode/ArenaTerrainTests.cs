@@ -97,6 +97,23 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             var terrain = Terrain(new[] {2,2,2,8,2,2,2,2});
             Assert.That(terrain.ClearStrike(new RectangleFighter {X=2,Y=2}, new RectangleFighter {X=4.8f,Y=2}), Is.False);
         }
+
+        [Test]
+        public void WallsOccludeSpellTargetsAndStopBlinkEvenWhenTheDestinationIsOpen()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Wizard);
+            world.Terrain = Terrain(new[] { 2, 2, 2, 2, 8, 2, 2, 2, 2, 2, 2, 2 });
+            world.Player.X = 2;
+            world.Player.Y = 2.002f;
+            world.Fighters[1].X = 8;
+            world.Fighters[1].Y = 2.002f;
+            world.Fighters[1].Stun = 20;
+            Assert.That(world.CanTargetSpell(0, 1), Is.False);
+            var plan = RectanglePlan.Create(world, CombatMove.Dash, 1);
+            var player = plan.Frames[5].Player;
+            Assert.That(player.X, Is.InRange(3.5f, 3.56f));
+            Assert.That(world.Terrain.Fits(player.X, player.Y, player), Is.True);
+        }
         [Test]
         public void WizardCanLandFireballAboveTheOldArenaHeightOnRaisedTerrain()
         {

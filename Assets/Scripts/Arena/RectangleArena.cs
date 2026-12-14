@@ -19,6 +19,8 @@ namespace WelpTimeToDie.RectanglePrototype
         [SerializeField] private WelpTimeToDie.Cameras.MapCameraController mapCamera;
         private const float DefaultMovementPower = 0.6f;
         private readonly Dictionary<CombatMove, Vector2> movementAims = new Dictionary<CombatMove, Vector2>();
+        private readonly Dictionary<int, int> spellTargets = new Dictionary<int, int>();
+        private int assignedMissiles;
         private bool paused;
         private ArenaHud hud;
         private bool runtimeHud;
@@ -43,7 +45,10 @@ namespace WelpTimeToDie.RectanglePrototype
         private int recommendedBlockFrames;
 
         private bool Choosing => !playing && world != null && !world.Finished && world.Player.IsReady;
-        private bool UsesMovementAim => RectangleCombat.UsesMovementAim(selected);
+        private bool UsesMovementAim => RectangleCombat.UsesMovementAim(selected) ||
+            (world.Player.IsWizardPlayer && (selected == CombatMove.Backstep || selected == CombatMove.FlyUp || selected == CombatMove.Special));
+        private bool TargetsEnemies => selected == CombatMove.MagicHit || selected == CombatMove.Charm;
+        private bool IsArcanePush => world.Player.IsWizardPlayer && selected == CombatMove.Block;
 
         private void OnEnable()
         {
@@ -79,13 +84,18 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.AimRight.onClick.AddListener(() => Aim(1));
             hud.Dial.AimChanged += SetMovementAim;
             hud.BlockDuration.onValueChanged.AddListener(_ => RefreshPrediction());
+            hud.PushStrength.onValueChanged.AddListener(_ => RefreshPrediction());
             hud.Recommendation.onClick.AddListener(UseRecommendedBlock);
             hud.Generate.onClick.AddListener(() => { terrain?.Generate(hud.Seed.text); mapCamera?.RecenterOnPlayer(); });
             hud.Randomize.onClick.AddListener(() => { terrain?.GenerateRandomMap(); mapCamera?.RecenterOnPlayer(); });
             hud.Recenter.onClick.AddListener(() => mapCamera?.RecenterOnPlayer());
 
             mapInput = mapCamera != null ? mapCamera.GetComponent<MapCameraInput>() : null;
-            if (mapInput != null) mapInput.IsPointerOverHud = hud.Contains;
+            if (mapInput != null)
+            {
+                mapInput.IsPointerOverHud = hud.Contains;
+                mapInput.IsRightClickCaptured = point => Choosing && TargetsEnemies && hud.SpellTargetAt(point) > 0;
+            }
             Application.wantsToQuit += FinishRunOnQuit;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.playModeStateChanged += FinishRunOnPlayModeExit;
@@ -98,7 +108,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void Aim(float facing)
         {
-            if (!Choosing) return;
+            if (!Choosing || TargetsEnemies || IsArcanePush || selected == CombatMove.FlyUp) return;
             float nextDirection = facing < 0 ? -1 : 1;
             if (UsesMovementAim)
             {
@@ -112,7 +122,9 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void SetMovementAim(Vector2 aim)
         {
-            if (!Choosing || !UsesMovementAim || movementAims[selected] == aim) return;
+            if (!Choosing || !UsesMovementAim) return;
+            if (selected == CombatMove.FlyUp) aim = Vector2.up * aim.magnitude;
+            if (movementAims[selected] == aim) return;
             movementAims[selected] = aim;
             if (Mathf.Abs(aim.normalized.x) > 0.01f) direction = Mathf.Sign(aim.x);
             RefreshPrediction();
@@ -171,12 +183,17 @@ namespace WelpTimeToDie.RectanglePrototype
             world = CreateStartingWorld(true);
             stage.ResetRig();
             selected = world.Player.IsWizardPlayer ? CombatMove.MagicHit : CombatMove.Punch;
+            ClearSpellTargets();
             direction = 1;
             movementAims[CombatMove.Dash] = Vector2.right * DefaultMovementPower;
             movementAims[CombatMove.DashKick] = Vector2.right * DefaultMovementPower;
             movementAims[CombatMove.Heavy] = Vector2.right * DefaultMovementPower;
             movementAims[CombatMove.Jump] = new Vector2(0.2f, 1f).normalized * DefaultMovementPower;
+            movementAims[CombatMove.Backstep] = Vector2.left * DefaultMovementPower;
+            movementAims[CombatMove.FlyUp] = Vector2.up * RectangleCombat.LegacyMovementPower;
+            movementAims[CombatMove.Special] = new Vector2(1, 0.45f).normalized * DefaultMovementPower;
             hud.BlockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
+            hud.PushStrength.SetValueWithoutNotify(60);
             playing = false;
             activePlan = null;
             playbackTime = 0;
@@ -214,6 +231,38 @@ namespace WelpTimeToDie.RectanglePrototype
             if (playerClass.HasValue && world.Player.Class != playerClass.Value) return;
 
             selected = move;
+            ClearSpellTargets();
+            RefreshPrediction();
+        }
+
+        private void ClearSpellTargets()
+        {
+            spellTargets.Clear();
+            assignedMissiles = 0;
+        }
+
+        private void ChangeSpellTarget(int index, bool add)
+        {
+            if (!world.CanTargetSpell(0, index)) return;
+            spellTargets.TryGetValue(index, out int previous);
+            if (selected == CombatMove.Charm)
+            {
+                if (!add && previous == 0) return;
+                spellTargets.Clear();
+                if (add) spellTargets[index] = 1;
+            }
+            else if (add && assignedMissiles < RectangleCombat.MaxMissiles)
+            {
+                spellTargets[index] = previous + 1;
+                assignedMissiles++;
+            }
+            else if (!add && previous > 0)
+            {
+                if (previous == 1) spellTargets.Remove(index);
+                else spellTargets[index] = previous - 1;
+                assignedMissiles--;
+            }
+            else return;
             RefreshPrediction();
         }
 
@@ -271,6 +320,17 @@ namespace WelpTimeToDie.RectanglePrototype
                 Vector2 unit = aim.normalized;
                 plan = RectanglePlan.Create(world, selected, unit.x, unit.y, aim.magnitude);
             }
+            else if (TargetsEnemies)
+            {
+                for (int i = 1; i < world.Fighters.Count; i++)
+                {
+                    if (world.CanTargetSpell(0, i) || !spellTargets.Remove(i, out int count)) continue;
+                    if (selected == CombatMove.MagicHit) assignedMissiles -= count;
+                }
+                plan = RectanglePlan.Create(world, selected, direction, 0, 1, RectangleCombat.DefaultBlockFrames, spellTargets);
+            }
+            else if (IsArcanePush)
+                plan = RectanglePlan.Create(world, selected, direction, 0, hud.PushStrength.value / 100f);
             else if (selected == CombatMove.Block)
             {
                 plan = RectanglePlan.Create(world, selected, direction, 0, 1, (int)hud.BlockDuration.value);
@@ -306,6 +366,8 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void FinishPlayback()
         {
+            if (activePlan.StartedMove == CombatMove.MagicHit || activePlan.StartedMove == CombatMove.Charm)
+                ClearSpellTargets();
             playing = paused = false;
             activePlan = null;
             playbackTime = 0;
@@ -344,19 +406,25 @@ namespace WelpTimeToDie.RectanglePrototype
             if (!playing)
             {
                 var mouse = Mouse.current;
-                if (mouse != null && mouse.leftButton.wasPressedThisFrame && world.Player.IsReady && !world.Finished)
+                if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) && Choosing)
                 {
                     Vector2 screen = mouse.position.ReadValue();
                     if (stage.ArenaCamera.pixelRect.Contains(screen) && !hud.Contains(screen))
                     {
-                        Vector3 point = stage.ArenaCamera.ScreenToWorldPoint(new Vector3(screen.x, screen.y, 10));
-                        if (UsesMovementAim)
+                        bool leftClick = mouse.leftButton.wasPressedThisFrame;
+                        if (TargetsEnemies)
+                            ChangeSpellTarget(hud.SpellTargetAt(screen), leftClick);
+                        else if (leftClick && !IsArcanePush && selected != CombatMove.FlyUp)
                         {
-                            Vector2 offset = (Vector2)point - new Vector2(world.Player.X, world.Player.Y + 0.9f);
-                            if (offset.sqrMagnitude > 0.001f)
-                                SetMovementAim(offset.normalized * movementAims[selected].magnitude);
+                            Vector3 point = stage.ArenaCamera.ScreenToWorldPoint(new Vector3(screen.x, screen.y, 10));
+                            if (UsesMovementAim)
+                            {
+                                Vector2 offset = (Vector2)point - RectangleCombat.CorePosition(world.Player);
+                                if (offset.sqrMagnitude > 0.001f)
+                                    SetMovementAim(offset.normalized * movementAims[selected].magnitude);
+                            }
+                            else Aim(point.x < world.Player.X ? -1 : 1);
                         }
-                        else Aim(point.x < world.Player.X ? -1 : 1);
                     }
                 }
                 UpdatePreview(Time.unscaledDeltaTime);
@@ -382,7 +450,10 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void LateUpdate()
         {
-            if (!Application.IsPlaying(gameObject) || mapCamera == null || world == null || hud == null) return;
+            if (!Application.IsPlaying(gameObject) || world == null || hud == null) return;
+            hud.ShowSpellTargets(world, stage, Choosing && TargetsEnemies && world.CanStart(0, selected),
+                selected == CombatMove.MagicHit, spellTargets);
+            if (mapCamera == null) return;
             hud.Recenter.gameObject.SetActive(mapCamera.IsBrowsing);
             float height = hud.Root.rect.height;
             if (height <= 0) return;
@@ -395,11 +466,11 @@ namespace WelpTimeToDie.RectanglePrototype
                 new Vector2(world.Player.BodyHeight, enemyBounds.y - enemyBounds.x));
         }
 
-        private static string EnemyIntent(RectangleFighter enemy)
+        private string EnemyIntent(RectangleFighter enemy)
         {
             var enemyMove = RectangleCombat.Spec(enemy, enemy.Move);
             int untilStrike = enemyMove.Startup - enemy.Elapsed;
-            return !enemy.IsAlive ? "Defeated" : enemy.Charmed ? "Charmed · skips next turn"
+            return !enemy.IsAlive ? "Defeated" : enemy.Charmed ? $"Charmed · {enemy.CharmedUntil - world.Frame}f"
                 : enemy.Stun > 0 ? $"Stunned · {enemy.Stun}f"
                 : enemy.Move == CombatMove.None ? "Ready"
                 : untilStrike > 0 ? $"{enemyMove.Name} · hits in {untilStrike}f"
@@ -426,9 +497,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 pair.Value.gameObject.SetActive(wizardMove ? world.Player.IsWizardPlayer : !meleeMove || !world.Player.IsWizardPlayer);
                 var move = RectangleCombat.Spec(world.Player, pair.Key);
                 int recharge = world.Player.Cooldowns[(int)pair.Key];
-                int duration = pair.Key == CombatMove.Block ? (int)hud.BlockDuration.value : Mathf.Max(1, move.Duration);
+                int duration = pair.Key == CombatMove.Block && !world.Player.IsWizardPlayer
+                    ? (int)hud.BlockDuration.value : Mathf.Max(1, move.Duration);
                 string name = pair.Key == CombatMove.Wait ? "Wait" : move.Name;
-                ArenaHud.Label(pair.Value, recharge > 0 ? $"{name}  {recharge}f CD" : $"{name}  {duration}f");
+                string cost = pair.Key == CombatMove.MagicHit
+                    ? (assignedMissiles > 0 ? $"{RectangleCombat.MissileCastFrames(assignedMissiles)}f" : "7–13f")
+                    : $"{duration}f";
+                ArenaHud.Label(pair.Value, recharge > 0 ? $"{name}  {recharge}f CD" : $"{name}  {cost}");
                 pair.Value.interactable = choosing && world.CanStart(0, pair.Key);
                 ArenaHud.Selected(pair.Value, selected == pair.Key);
             }
@@ -437,15 +512,22 @@ namespace WelpTimeToDie.RectanglePrototype
             ArenaHud.Label(hud.Pause, paused ? "Resume" : "Pause");
             hud.Pause.interactable = playing;
             hud.Feedback.text = playing ? (paused ? "Playback paused" : "Resolving move")
+                : choosing && TargetsEnemies && world.CanStart(0, selected)
+                    ? selected == CombatMove.Charm ? "Left-click an enemy to charm" : $"{assignedMissiles}/3 missiles · left-click + / right-click −"
                 : choosing && plan == null ? "Choose an available move" : string.Empty;
-            hud.AimLeft.interactable = hud.AimRight.interactable = choosing;
+            hud.AimLeft.interactable = hud.AimRight.interactable = choosing && !TargetsEnemies && !IsArcanePush && selected != CombatMove.FlyUp;
             bool showBlock = selected == CombatMove.Block && !world.Finished;
             hud.Block.SetActive(showBlock);
-            hud.BlockDuration.interactable = choosing;
+            hud.BlockDuration.gameObject.SetActive(!IsArcanePush);
+            hud.PushStrength.gameObject.SetActive(IsArcanePush);
+            hud.Recommendation.gameObject.SetActive(!IsArcanePush);
+            hud.BlockDuration.interactable = hud.PushStrength.interactable = choosing;
             if (showBlock)
             {
+                hud.BlockTitle.text = IsArcanePush ? "SHOCKWAVE STRENGTH" : "BLOCK DURATION";
                 int duration = (int)hud.BlockDuration.value;
-                hud.BlockReadout.text = $"{duration}f guard / {RectangleCombat.BlockRecharge(duration)}f recharge";
+                hud.BlockReadout.text = IsArcanePush ? $"{hud.PushStrength.value:0}% strength"
+                    : $"{duration}f guard / {RectangleCombat.BlockRecharge(duration)}f recharge";
                 ArenaHud.Label(hud.Recommendation, recommendedBlockFrames > 0 ? $"Use recommended {recommendedBlockFrames}f"
                     : world.Player.Cooldowns[(int)CombatMove.Block] > 0 ? "Block is recharging" : "No blockable hit forecast");
                 hud.Recommendation.interactable = choosing && recommendedBlockFrames > 0;
@@ -463,7 +545,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 horizontalAim = Mathf.Abs(unit.y) < 0.01f;
                 int degrees = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(unit.y, unit.x) * Mathf.Rad2Deg, 360f)) % 360;
                 hud.MovementTitle.text = RectangleCombat.Spec(world.Player, selected).Name;
-                hud.MovementReadout.text = $"{degrees}° / {Mathf.RoundToInt(aim.magnitude * 100f)}% power";
+                hud.MovementReadout.text = selected == CombatMove.FlyUp ? $"{Mathf.RoundToInt(aim.magnitude * 100f)}% lift"
+                    : $"{degrees}° / {Mathf.RoundToInt(aim.magnitude * 100f)}% power";
                 hud.Dial.SetAim(aim);
             }
             ArenaHud.Selected(hud.AimLeft, horizontalAim && facing < 0);
@@ -486,7 +569,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 renderedTerrain = world.Terrain.State;
                 previewTerrainRevision = -1;
             }
-            stage.Draw(world, choosing ? facing : 0, playing ? playbackOrigin : null,
+            stage.Draw(world, choosing && !TargetsEnemies && !IsArcanePush && selected != CombatMove.FlyUp ? facing : 0,
+                playing ? playbackOrigin : null,
                 nextVisual, Mathf.Clamp01((float)playbackTime * RectangleStage.PlaybackRate));
             if ((playing || plan == null) && previewPlan != null) HidePreview();
         }
@@ -531,7 +615,11 @@ namespace WelpTimeToDie.RectanglePrototype
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.playModeStateChanged -= FinishRunOnPlayModeExit;
 #endif
-            if (mapInput != null) mapInput.IsPointerOverHud = null;
+            if (mapInput != null)
+            {
+                mapInput.IsPointerOverHud = null;
+                mapInput.IsRightClickCaptured = null;
+            }
             if (terrain != null) terrain.Generated -= OnMapGenerated;
             if (runtimeHud)
             {

@@ -26,6 +26,8 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         public float X, Y, VelocityX, VelocityY;
         internal float WeaponRangeLeft;
+        internal bool IsFireball;
+        internal int MissileTarget = -1;
         public int Owner;
         public MoveSpec Spec;
         public RectangleProjectile Copy() => (RectangleProjectile)MemberwiseClone();
@@ -51,6 +53,12 @@ namespace WelpTimeToDie.RectanglePrototype
         public const float LegacyMovementPower = 0.3f, MinMovementPower = 0.1f;
         public readonly List<RectangleFighter> Fighters = new List<RectangleFighter>();
         public readonly List<RectangleProjectile> Projectiles = new List<RectangleProjectile>();
+        private readonly List<(Vector2 Center, int Frame, bool IsFireball)> spellBursts =
+            new List<(Vector2 Center, int Frame, bool IsFireball)>();
+        internal IReadOnlyList<(Vector2 Center, int Frame, bool IsFireball)> SpellBursts => spellBursts;
+        internal const int CharmFrames = 5 * FramesPerSecond, CharmRecharge = CharmFrames + 30;
+        internal const int MaxMissiles = 3, SpellBurstFrames = 7;
+        internal const float FireballRadius = 3.2f, ArcanePushRadius = 4.3f;
         private uint stunRandomState;
         public bool HazardsEnabled { get; set; } = true;
         public bool TacticalEnemies { get; set; }
@@ -149,6 +157,7 @@ namespace WelpTimeToDie.RectanglePrototype
             };
             foreach (var fighter in Fighters) copy.Fighters.Add(fighter.Copy());
             foreach (var projectile in Projectiles) copy.Projectiles.Add(projectile.Copy());
+            copy.spellBursts.AddRange(spellBursts);
             return copy;
         }
 
@@ -192,11 +201,13 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             switch (move)
             {
-                case CombatMove.MagicHit: return new MoveSpec("Magic Hit", 5, 10, 16, 5, 4.3f, 12, 8);
-                case CombatMove.Charm: return new MoveSpec("Charm", 1, 4, 28, reach: 6f);
+                case CombatMove.MagicHit:
+                    int frames = MissileCastFrames(fighter.SpellTargets.Length);
+                    return new MoveSpec("Magic Missiles", 3, frames, frames, projectile: true);
+                case CombatMove.Charm: return new MoveSpec("Charm", 1, 4, CharmRecharge);
                 case CombatMove.FlyUp: return new MoveSpec("Fly Up", 0, 8, 16);
                 case CombatMove.Move: return new MoveSpec("Step", 0, 8);
-                case CombatMove.Dash: return new MoveSpec(fighter.IsWizardPlayer ? "Arcane Dash" : "Dash", 0, 6, 12);
+                case CombatMove.Dash: return new MoveSpec(fighter.IsWizardPlayer ? "Blink" : "Dash", fighter.IsWizardPlayer ? 6 : 0, 6, 12);
                 case CombatMove.Jump: return new MoveSpec("Jump", 0, 12, 16);
                 case CombatMove.Punch: return new MoveSpec("Punch", 4, 9, 12, 2, 2.3f, 3, 4);
                 case CombatMove.Uppercut: return new MoveSpec("Uppercut", 6, 15, 15, 3, 2.1f, 2, 12, active: 2, launch: 11);
@@ -204,13 +215,12 @@ namespace WelpTimeToDie.RectanglePrototype
                 case CombatMove.DashKick: return new MoveSpec(fighter.IsPlayer ? "Dash kick" : "Rush", 8, 21, 24, 3, 2.5f, 11, 10, active: 4);
                 case CombatMove.Sweep: return new MoveSpec("Sweep", 5, 12, 18, 1, 1.9f, 1, 11, active: 2);
                 case CombatMove.Backstep: return fighter.IsWizardPlayer
-                    ? new MoveSpec("Blink Back", 0, 5, 10) : new MoveSpec("Backstep", 0, 5, 9);
+                    ? new MoveSpec("Blink Back", 5, 5, 10) : new MoveSpec("Backstep", 0, 5, 9);
                 case CombatMove.Heavy: return fighter.Armored
                     ? new MoveSpec("UNSTOPPABLE SLAM", 12, 22, 28, 4, 3.2f, 9, 8, unstoppable: true)
                     : new MoveSpec("Heavy strike", 9, 18, 24, 4, 3, 8, 7);
-                case CombatMove.Block: return fighter.IsPlayer
-                    ? new MoveSpec(fighter.IsWizardPlayer ? "Arcane Ward" : "Block", 0, fighter.BlockFrames,
-                        GuardRecharge(fighter, fighter.BlockFrames))
+                case CombatMove.Block: return fighter.IsWizardPlayer ? new MoveSpec("Arcane Push", 3, 8, 3)
+                    : fighter.IsPlayer ? new MoveSpec("Block", 0, fighter.BlockFrames, GuardRecharge(fighter, fighter.BlockFrames))
                     : new MoveSpec("Block", 0, DefaultBlockFrames, 4);
                 case CombatMove.Special:
                     if (fighter.Class == FighterClass.Wizard) return new MoveSpec("Fireball", 6, 17, 24, 6, 0, 10, 7, true);
@@ -249,15 +259,30 @@ namespace WelpTimeToDie.RectanglePrototype
             return fighter.IsReady && fighter.Cooldowns[(int)move] == 0 && (!needsGround || fighter.IsGrounded);
         }
 
-        public bool Start(int index, CombatMove move, float aimX, float aimY, float power = 1, int blockFrames = DefaultBlockFrames)
+        public bool Start(int index, CombatMove move, float aimX, float aimY, float power = 1,
+            int blockFrames = DefaultBlockFrames, IReadOnlyDictionary<int, int> spellTargets = null)
         {
             if (!CanStart(index, move)) return false;
             var fighter = Fighters[index];
+            if (move == CombatMove.Charm || move == CombatMove.MagicHit)
+            {
+                var targets = new List<int>(MaxMissiles);
+                int limit = move == CombatMove.Charm ? 1 : MaxMissiles;
+                if (spellTargets == null) return false;
+                foreach (var pair in spellTargets)
+                {
+                    if (pair.Value < 1 || pair.Value > limit - targets.Count || !CanTargetSpell(index, pair.Key))
+                        return false;
+                    for (int missile = 0; missile < pair.Value; missile++) targets.Add(pair.Key);
+                }
+                if (targets.Count == 0) return false;
+                fighter.SpellTargets = targets.ToArray();
+            }
             if (move == CombatMove.RaiseRock)
                 fighter.RockSpike = Terrain?.SpikeAtFeet(Player) ?? new Rect(Mathf.Floor(Player.X), Ground, 1, 1);
             if (move == CombatMove.CoreLaser)
                 AimLaserAtPlayer(fighter);
-            else
+            else if (!fighter.IsWizardPlayer || move != CombatMove.Block)
                 SetAim(fighter, aimX, aimY);
             fighter.Move = move; fighter.Elapsed = 0; fighter.HitTargets = 0;
             fighter.GoblinMoveTarget = null;
@@ -266,17 +291,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.BlockFrames = Math.Clamp(blockFrames, 1, MaxBlockFrames);
             else
                 fighter.Cooldowns[(int)move] = Spec(fighter, move).Recharge;
-            if (fighter.IsPlayer)
-            {
-                int turnFrames = Math.Max(1, Spec(fighter, move).Duration);
-                foreach (var enemy in Fighters)
-                {
-                    if (!enemy.Charmed) continue;
-                    enemy.Charmed = false;
-                    enemy.Stun = Math.Max(enemy.Stun, turnFrames);
-                    enemy.VelocityX = 0;
-                }
-            }
             return true;
         }
 
@@ -298,12 +312,14 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (Finished) return;
             bool golemPair = Fighters.Count >= 3 && Fighters[1].IsGolem && Fighters[2].IsGolem &&
-                Fighters[1].IsAlive && Fighters[2].IsAlive;
+                Fighters[1].IsAlive && Fighters[2].IsAlive && !Fighters[1].Charmed && !Fighters[2].Charmed;
             if (golemPair) PlanGolemPair();
             for (int i = 1; i < Fighters.Count; i++)
             {
                 var enemy = Fighters[i];
-                if (!enemy.IsReady || enemy.Goblin != GoblinRole.None || (golemPair && i <= 2)) continue;
+                if (!enemy.IsReady) continue;
+                if (enemy.Charmed) { PlanCharmedFighter(i); continue; }
+                if (enemy.Goblin != GoblinRole.None || (golemPair && i <= 2)) continue;
                 float dx = Player.X - enemy.X;
                 if (TacticalEnemies)
                 {
@@ -452,7 +468,7 @@ namespace WelpTimeToDie.RectanglePrototype
             public int Attacker, Target;
             public MoveSpec Spec;
             public float Direction;
-            public bool ArcaneBurst;
+            public bool FireballBlast, MagicMissile;
         }
 
        public bool Step()
@@ -462,6 +478,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (Finished) return true;
             PlanEnemies();
             Frame++;
+            spellBursts.RemoveAll(burst => Frame - burst.Frame >= SpellBurstFrames);
             bool boundary = false;
             bool playerCompletedMove = false;
             var hits = new List<Hit>();
@@ -473,11 +490,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 for (int c = 0; c < fighter.Cooldowns.Length; c++) if (fighter.Cooldowns[c] > 0) fighter.Cooldowns[c]--;
                 if (fighter.HurtFlash > 0) fighter.HurtFlash--;
                 if (fighter.HazardCooldown > 0) fighter.HazardCooldown--;
-                if (fighter.Charmed)
-                {
-                    stunnedThisFrame.Add(fighter);
-                    continue;
-                }
                 if (fighter.Stun > 0)
                 {
                     stunnedThisFrame.Add(fighter);
@@ -516,8 +528,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 MoveSpec spec = Spec(attacker, attacker.Move);
                 if (attacker.Move == CombatMove.CoreLaser && attacker.Elapsed <= spec.Startup)
                     AimLaserAtPlayer(attacker);
-                if (attacker.Move == CombatMove.Charm && attacker.Elapsed == spec.Startup)
-                    CastCharm(attacker, spec);
+                if (attacker.Elapsed == spec.Startup)
+                {
+                    if (attacker.Move == CombatMove.Charm) CastCharm(i);
+                    if (attacker.Move == CombatMove.MagicHit) CastMissiles(i);
+                    if (attacker.IsWizardPlayer && attacker.Move == CombatMove.Block) CastArcanePush(i);
+                    if (IsBlink(attacker)) Teleport(attacker);
+                }
                 if (spec.Damage == 0 || (attacker.Elapsed < spec.Startup || attacker.Elapsed >= spec.Startup + spec.Active)) continue;
                 if (IsGolemRangedMove(attacker.Move))
                     StepGolemRangedAttack(i, spec, hits);
@@ -546,22 +563,23 @@ namespace WelpTimeToDie.RectanglePrototype
                 else for (int t = 0; t < Fighters.Count; t++)
                     if (Opponents(i, t) && Fighters[t].IsAlive && (attacker.HitTargets & (1 << t)) == 0 &&
                         (attacker.Move != CombatMove.Sweep || Fighters[t].IsGrounded) &&
-                        (attacker.Move == CombatMove.MagicHit
-                            ? SpellReaches(attacker, Fighters[t], spec.Reach)
-                            : MeleeOverlaps(attacker, Fighters[t], spec.Reach)) &&
+                        MeleeOverlaps(attacker, Fighters[t], spec.Reach) &&
                         !HasShieldCover(attacker, Fighters[t]) &&
                         (Terrain == null || Terrain.ClearStrike(attacker, Fighters[t])))
                     {
                         attacker.HitTargets |= 1 << t;
-                        bool burst = attacker.Move == CombatMove.MagicHit;
-                        int direction = burst ? (Fighters[t].X < attacker.X ? -1 : 1) : attacker.Facing;
-                        hits.Add(new Hit { Attacker = i, Target = t, Spec = spec, Direction = direction,
-                            ArcaneBurst = burst });
+                        hits.Add(new Hit { Attacker = i, Target = t, Spec = spec, Direction = attacker.Facing });
                     }
             }
             foreach (var hit in hits) ApplyHit(hit);
             foreach (var fighter in Fighters)
             {
+                if (fighter.Charmed && Frame >= fighter.CharmedUntil)
+                {
+                    fighter.CharmedUntil = 0;
+                    EndMove(fighter);
+                    fighter.VelocityX = 0;
+                }
                 if (!fighter.IsAlive) { fighter.Move = CombatMove.None; continue; }
                 if (SpikesActive && fighter.X + fighter.HalfWidth > SpikeLeft && fighter.X - fighter.HalfWidth < SpikeRight && fighter.Y < Ground + 0.5f && fighter.HazardCooldown == 0)
                 {
@@ -581,51 +599,242 @@ namespace WelpTimeToDie.RectanglePrototype
             return spawned || boundary || Finished;
         }
 
-        private void CastCharm(RectangleFighter caster, MoveSpec spec)
+        internal static int MissileCastFrames(int count) => 7 + 3 * (Math.Max(1, count) - 1);
+
+        public bool CanTargetSpell(int caster, int target)
         {
-            RectangleFighter target = null;
+            if (caster < 0 || caster >= Fighters.Count || target < 0 || target >= Fighters.Count ||
+                !Opponents(caster, target) || !Fighters[caster].IsAlive || !Fighters[target].IsAlive) return false;
+            var start = CorePosition(Fighters[caster]);
+            var end = CorePosition(Fighters[target]);
+            return Terrain == null || Terrain.ClipBeam(start, end) == end;
+        }
+
+        private void CastCharm(int index)
+        {
+            var caster = Fighters[index];
+            caster.Cooldowns[(int)CombatMove.Charm] = CharmRecharge;
+            int selected = caster.SpellTargets[0];
+            if (!CanTargetSpell(index, selected)) return;
+            var target = Fighters[selected];
+            EndMove(target);
+            target.CharmedUntil = Frame + CharmFrames;
+            target.VelocityX = 0;
+            LastEvent = $"{target.Name} joins your side for {CharmFrames} frames.";
+        }
+
+        private void PlanCharmedFighter(int index)
+        {
+            var fighter = Fighters[index];
+            int closest = -1;
             float distance = float.PositiveInfinity;
             for (int i = 1; i < Fighters.Count; i++)
             {
-                var golem = Fighters[i];
-                float separation = Vector2.Distance(CorePosition(caster), CorePosition(golem));
-                if ((golem.X - caster.X) * caster.Facing < 0) separation += spec.Reach;
-                if (!golem.IsGolem || !golem.IsAlive || separation >= distance ||
-                    !SpellReaches(caster, golem, spec.Reach) ||
-                    (Terrain != null && !Terrain.ClearStrike(caster, golem))) continue;
-                target = golem;
+                if (!Opponents(index, i) || !Fighters[i].IsAlive) continue;
+                var candidate = Fighters[i];
+                float separation = (CorePosition(candidate) - CorePosition(fighter)).sqrMagnitude;
+                if (Terrain != null && !Terrain.ClearStrike(fighter, candidate)) separation += 16;
+                if (separation >= distance) continue;
+                closest = i;
                 distance = separation;
             }
-            if (target == null) return;
-            EndMove(target);
-            target.Charmed = true;
-            target.VelocityX = 0;
-            LastEvent = $"Charm interrupted {target.Name}. It cannot act during your next move.";
+            if (closest < 0) return;
+
+            var target = Fighters[closest];
+            float dx = target.X - fighter.X;
+            var attack = fighter.Goblin switch
+            {
+                GoblinRole.Shield => CombatMove.ShieldBash,
+                GoblinRole.Spear => fighter.HasWeapon(Frame) ? CombatMove.SpearThrust : CombatMove.UnarmedPunch,
+                GoblinRole.Axe => fighter.HasWeapon(Frame) ? CombatMove.AxeSwing : CombatMove.UnarmedPunch,
+                _ => CombatMove.Punch
+            };
+            var spec = Spec(fighter, attack);
+            bool inReach = Mathf.Abs(dx) < spec.Reach + target.HalfWidth + fighter.HalfWidth &&
+                OverlapHeight(fighter, target, 0.2f) && (Terrain == null || Terrain.ClearStrike(fighter, target));
+            if (inReach)
+            {
+                if (!Start(index, attack, dx, 0)) Start(index, CombatMove.Wait, dx, 0);
+            }
+            else if (Terrain != null && fighter.IsGrounded &&
+                (target.Y > fighter.Y + 1.2f || !Terrain.Fits(fighter.X + Math.Sign(dx) * 0.65f, fighter.Y + 1.01f, fighter)) &&
+                Start(index, CombatMove.Jump, dx, 0)) return;
+            else Start(index, CombatMove.Move, dx, 0);
         }
 
-        private static bool SpellReaches(RectangleFighter caster, RectangleFighter target, float reach) =>
-            (CorePosition(caster) - CorePosition(target)).sqrMagnitude <= reach * reach;
+        private void CastMissiles(int index)
+        {
+            var caster = Fighters[index];
+            var origin = CorePosition(caster);
+            for (int i = 0; i < caster.SpellTargets.Length; i++)
+            {
+                int target = caster.SpellTargets[i];
+                if (!CanTargetSpell(index, target)) continue;
+                var start = origin + Vector2.up * ((i - (caster.SpellTargets.Length - 1) * 0.5f) * 0.22f);
+                var direction = (CorePosition(Fighters[target]) - start).normalized;
+                float angle = (i - (caster.SpellTargets.Length - 1) * 0.5f) * 25f;
+                direction = Quaternion.Euler(0, 0, angle) * direction;
+                int damage = 2 + (int)(NextCombatRoll() % 3);
+                Projectiles.Add(new RectangleProjectile
+                {
+                    Owner = index, MissileTarget = target, X = start.x, Y = start.y,
+                    VelocityX = direction.x * 22, VelocityY = direction.y * 22,
+                    Spec = new MoveSpec("Magic Missiles", 0, 0, damage: damage, projectile: true)
+                });
+            }
+        }
+
+        private void CastArcanePush(int index)
+        {
+            var caster = Fighters[index];
+            var center = CorePosition(caster);
+            spellBursts.Add((center, Frame, false));
+            for (int i = 1; i < Fighters.Count; i++)
+            {
+                if (!CanTargetSpell(index, i)) continue;
+                var target = Fighters[i];
+                var offset = CorePosition(target) - center;
+                if (offset.sqrMagnitude > ArcanePushRadius * ArcanePushRadius) continue;
+                SetForwardSpeed(target, offset.x < 0 ? -1 : 1, Mathf.Lerp(6, 23, caster.Power));
+                target.VelocityY = Mathf.Max(target.VelocityY, Mathf.Lerp(2, 7, caster.Power));
+            }
+            LastEvent = "Arcane Push sent a shockwave outward.";
+        }
+
+        internal static bool IsBlink(RectangleFighter fighter) => fighter.IsWizardPlayer &&
+            (fighter.Move == CombatMove.Dash || fighter.Move == CombatMove.Backstep);
+
+        private void Teleport(RectangleFighter fighter)
+        {
+            var start = new Vector2(fighter.X, fighter.Y);
+            float distance = (fighter.Move == CombatMove.Dash ? 8f : 6f) * fighter.Power;
+            var delta = new Vector2(fighter.AimX, fighter.AimY) * distance;
+            Vector2 end = start + delta;
+            end = Terrain != null ? Terrain.ClipBlink(start, end, fighter)
+                : ClipToBounds(start, end, LeftLimit(fighter), Ground, RightLimit(fighter), Height - fighter.BodyHeight);
+            var approach = (end - start).normalized;
+            float travel = Vector2.Distance(start, end);
+            while (travel > 0 && Fighters.Exists(other => other != fighter && other.IsAlive &&
+                Mathf.Abs(end.x - other.X) < BodySpacing + fighter.HalfWidth + other.HalfWidth - 2 * RectangleFighter.BaseHalfWidth &&
+                end.y < other.Y + other.BodyHeight && end.y + fighter.BodyHeight > other.Y))
+            {
+                travel = Mathf.Max(0, travel - 0.05f);
+                end = start + approach * travel;
+            }
+            if (travel <= 0.001f) return;
+            fighter.X = end.x;
+            fighter.Y = end.y;
+            fighter.VelocityX = fighter.VelocityY = 0;
+            fighter.TerrainGrounded = Terrain == null ? null : !Terrain.Fits(end.x, end.y - 0.035f, fighter);
+            fighter.BlinkFrame = Frame;
+            fighter.BlinkOrigin = start;
+        }
 
         private void CastFireball(int index, MoveSpec spec)
         {
             var caster = Fighters[index];
             Vector2 start = CorePosition(caster);
             Vector2 direction = new Vector2(caster.AimX, caster.AimY);
-            float range = 10f;
-            foreach (var target in Fighters)
-            {
-                if (target.IsPlayer || !target.IsAlive) continue;
-                Vector2 offset = CorePosition(target) - start;
-                float distance = offset.magnitude;
-                if (offset.x * caster.Facing < 0 || distance >= range ||
-                    (Terrain != null && !Terrain.ClearStrike(caster, target))) continue;
-                range = distance;
-                direction = offset.normalized;
-            }
-            const float speed = 34;
-            Projectiles.Add(new RectangleProjectile { Owner = index, X = start.x, Y = start.y,
+            float speed = Mathf.Lerp(12, 29, caster.Power);
+            Projectiles.Add(new RectangleProjectile { Owner = index, X = start.x, Y = start.y, IsFireball = true,
                 VelocityX = direction.x * speed, VelocityY = direction.y * speed, Spec = spec });
-            LastEvent = "Fireball launched. The projectile can hit as it travels.";
+            LastEvent = "Fireball thrown.";
+        }
+
+        private bool StepSpellProjectile(RectangleProjectile shot, float dt, List<Hit> hits)
+        {
+            var start = new Vector2(shot.X, shot.Y);
+            var velocity = new Vector2(shot.VelocityX, shot.VelocityY);
+            if (shot.IsFireball)
+                velocity.y -= 28f * dt;
+            else
+            {
+                var target = Fighters[shot.MissileTarget];
+                if (!target.IsAlive || !Opponents(shot.Owner, shot.MissileTarget)) return true;
+                var desired = (CorePosition(target) - start).normalized * 22;
+                velocity = Vector2.Lerp(velocity, desired, Mathf.Min(1, 18 * dt)).normalized * 22;
+            }
+
+            var delta = velocity * dt;
+            if (delta.sqrMagnitude < 0.00000001f)
+            {
+                shot.VelocityY = velocity.y;
+                return false;
+            }
+            var end = start + delta;
+            var terrainEnd = Terrain?.ClipBeam(start, end) ?? end;
+            var wall = ClipToBounds(start, end, Terrain?.MinX ?? 0, Terrain?.MinY ?? Ground,
+                Terrain?.MaxX ?? Width, shot.IsFireball ? float.PositiveInfinity : Terrain?.MaxY ?? Height);
+            bool collided = wall != end || terrainEnd != end;
+            float limit = collided ? Mathf.Clamp01(Mathf.Min(Vector2.Dot(terrainEnd - start, delta),
+                Vector2.Dot(wall - start, delta)) / delta.sqrMagnitude) : 1;
+            if (!shot.IsFireball)
+            {
+                var target = Fighters[shot.MissileTarget];
+                if (SpellIntersects(start, delta, target, limit, out _))
+                {
+                    hits.Add(new Hit { Attacker = shot.Owner, Target = shot.MissileTarget, Spec = shot.Spec,
+                        Direction = velocity.x < 0 ? -1 : 1, MagicMissile = true });
+                    return true;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < Fighters.Count; i++)
+                {
+                    if (i == shot.Owner || !Fighters[i].IsAlive ||
+                        !SpellIntersects(start, delta, Fighters[i], limit, out float entry)) continue;
+                    limit = entry;
+                    collided = true;
+                }
+                if (collided)
+                {
+                    ExplodeFireball(shot, start + delta * limit, hits);
+                    return true;
+                }
+            }
+            shot.X = end.x; shot.Y = end.y;
+            shot.VelocityX = velocity.x; shot.VelocityY = velocity.y;
+            return collided;
+        }
+
+        private static bool SpellIntersects(Vector2 start, Vector2 delta, RectangleFighter target, float limit, out float entry)
+        {
+            const float padding = 0.12f;
+            float width = target.HalfWidth + padding;
+            entry = 0;
+            return Clip(start.x, delta.x, target.X - width, target.X + width, ref entry, ref limit) &&
+                Clip(start.y, delta.y, target.Y - padding, target.Y + target.BodyHeight + padding, ref entry, ref limit);
+        }
+
+        internal static Vector2 ClipToBounds(Vector2 start, Vector2 end, float left, float bottom, float right, float top)
+        {
+            var delta = end - start;
+            float limit = 1;
+            if (end.x < left && delta.x < 0) limit = Mathf.Min(limit, (left - start.x) / delta.x);
+            if (end.x > right && delta.x > 0) limit = Mathf.Min(limit, (right - start.x) / delta.x);
+            if (end.y < bottom && delta.y < 0) limit = Mathf.Min(limit, (bottom - start.y) / delta.y);
+            if (end.y > top && delta.y > 0) limit = Mathf.Min(limit, (top - start.y) / delta.y);
+            return limit < 1 ? start + delta * Mathf.Max(0, limit) : end;
+        }
+
+        private void ExplodeFireball(RectangleProjectile shot, Vector2 center, List<Hit> hits)
+        {
+            spellBursts.Add((center, Frame, true));
+            for (int i = 0; i < Fighters.Count; i++)
+            {
+                var target = Fighters[i];
+                if (!target.IsAlive) continue;
+                var closest = new Vector2(Clamp(center.x, target.X - target.HalfWidth, target.X + target.HalfWidth),
+                    Clamp(center.y, target.Y, target.Y + target.BodyHeight));
+                if ((closest - center).sqrMagnitude > FireballRadius * FireballRadius) continue;
+                var spec = shot.Spec;
+                spec.Push = 16;
+                spec.Launch = 6;
+                hits.Add(new Hit { Attacker = shot.Owner, Target = i, Spec = spec,
+                    Direction = target.X < center.x ? -1 : 1, FireballBlast = true });
+            }
+            LastEvent = "Fireball exploded.";
         }
 
         internal static Vector2 CorePosition(RectangleFighter fighter) =>
@@ -670,6 +879,11 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private static void BeginMotion(RectangleFighter fighter)
         {
+            if (IsBlink(fighter))
+            {
+                fighter.VelocityX = 0;
+                return;
+            }
             if (fighter.IsPlayer && UsesMovementAim(fighter.Move))
             {
                 float baseSpeed = fighter.Move switch
@@ -703,7 +917,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     if (fighter.Goblin == GoblinRole.None && fighter.VelocityX * fighter.Facing < 0) fighter.VelocityX = 0;
                     break;
                 case CombatMove.FlyUp:
-                    fighter.VelocityY = JumpSpeed;
+                    fighter.VelocityY = JumpSpeed * fighter.Power / LegacyMovementPower;
                     fighter.VelocityX = 0;
                     break;
                 case CombatMove.Jump:
@@ -722,7 +936,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     SetForwardSpeed(fighter, fighter.Facing, DashSpeed * fighter.Power * speedMultiplier);
                     break;
                 case CombatMove.Backstep:
-                    if (fighter.Goblin == GoblinRole.None) fighter.VelocityX = -fighter.Facing * (fighter.IsWizardPlayer ? 24f : 16f) * speedMultiplier;
+                    if (fighter.Goblin == GoblinRole.None) fighter.VelocityX = -fighter.Facing * 16f * speedMultiplier;
                     break;
                 case CombatMove.DashKick:
                     SetForwardSpeed(fighter, fighter.Facing, DashKickSpeed * speedMultiplier);
@@ -833,7 +1047,8 @@ namespace WelpTimeToDie.RectanglePrototype
                     }
         }
 
-        private bool Opponents(int a, int b) => a != b && Fighters[a].IsPlayer != Fighters[b].IsPlayer;
+        private bool Opponents(int a, int b) => a != b &&
+            (Fighters[a].IsPlayer || Fighters[a].Charmed) != (Fighters[b].IsPlayer || Fighters[b].Charmed);
         private static bool OverlapHeight(RectangleFighter a, RectangleFighter b, float clearance = 0) =>
             b.Y - a.Y < a.BodyHeight - clearance && a.Y - b.Y < b.BodyHeight - clearance;
 
@@ -848,6 +1063,11 @@ namespace WelpTimeToDie.RectanglePrototype
             for (int p = Projectiles.Count - 1; p >= 0; p--)
             {
                 var shot = Projectiles[p];
+                if (shot.IsFireball || shot.MissileTarget >= 0)
+                {
+                    if (StepSpellProjectile(shot, dt, hits)) Projectiles.RemoveAt(p);
+                    continue;
+                }
                 var start = new Vector2(shot.X, shot.Y);
                 var delta = new Vector2(shot.VelocityX, shot.VelocityY) * dt;
                 bool weapon = shot.WeaponRangeLeft > 0;
@@ -900,21 +1120,14 @@ namespace WelpTimeToDie.RectanglePrototype
             if (!target.IsAlive) return;
             bool shield = target.Goblin == GoblinRole.Shield;
             bool front = hit.Direction * target.Facing < 0;
-            if (target.IsWizardPlayer && (target.Move == CombatMove.FlyUp || target.Move == CombatMove.Backstep ||
-                target.Move == CombatMove.Dash) && hit.Attacker != hit.Target)
+            if (!hit.FireballBlast && target.IsWizardPlayer && target.Move == CombatMove.FlyUp && hit.Attacker != hit.Target)
             {
                 LastEvent = $"{Spec(target, target.Move).Name} evaded {hit.Spec.Name}.";
                 return;
             }
-            if (target.IsWizardPlayer && target.Move == CombatMove.Block)
-            {
-                LastPlayerBlockFrame = Frame;
-                LastEvent = $"Arcane Ward absorbed {hit.Spec.Name}.";
-                return;
-            }
-            bool blocking = !hit.ArcaneBurst && (shield ? front : target.Move == CombatMove.Block && target.Stun == 0 &&
+            bool blocking = !hit.FireballBlast && !hit.MagicMissile && (shield ? front : !target.IsWizardPlayer && target.Move == CombatMove.Block && target.Stun == 0 &&
                 (hit.Spec.Projectile ? front : (attacker.X - target.X) * target.Facing >= 0));
-            float damage = hit.Spec.Damage * (blocking ? 0.25f : shield ? 1.5f : 1f);
+            float damage = hit.Spec.Damage * (blocking ? 0.25f : shield && !hit.FireballBlast && !hit.MagicMissile ? 1.5f : 1f);
             if (attacker.Goblin != GoblinRole.None || target.Goblin != GoblinRole.None) damage = RoundCombatValue(damage);
             float healthBefore = target.Health;
             target.Health = Math.Max(0, target.Health - damage); target.HurtFlash = 4;
@@ -930,9 +1143,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 LastEvent = $"{target.Name} blocked {hit.Spec.Name} ({damage} damage).";
                 return;
             }
-            bool armored = !hit.ArcaneBurst && target.Move != CombatMove.None && Spec(target, target.Move).Unstoppable;
+            bool armored = !hit.FireballBlast && target.Move != CombatMove.None && Spec(target, target.Move).Unstoppable;
             bool counter = target.Move != CombatMove.None && target.Elapsed < Spec(target, target.Move).Startup && !armored;
-            bool stuns = target.IsAlive && !armored && hit.Spec.Stun > 0 && (hit.ArcaneBurst || RollStun());
+            bool stuns = target.IsAlive && !armored && hit.Spec.Stun > 0 && RollStun();
             if (!armored || !target.IsAlive)
             {
                 EndMove(target);
@@ -948,12 +1161,15 @@ namespace WelpTimeToDie.RectanglePrototype
         }
 
         private bool RollStun()
+            => (NextCombatRoll() & 3) == 0;
+
+        private uint NextCombatRoll()
         {
             // Keep the xorshift state in the world so a forecast rolls from the same state as playback.
             stunRandomState ^= stunRandomState << 13;
             stunRandomState ^= stunRandomState >> 17;
             stunRandomState ^= stunRandomState << 5;
-            return (stunRandomState & 3) == 0;
+            return stunRandomState;
         }
 
         private static void EndMove(RectangleFighter fighter)
@@ -963,6 +1179,7 @@ namespace WelpTimeToDie.RectanglePrototype
             fighter.Move = CombatMove.None;
             fighter.Elapsed = 0;
             fighter.GoblinMoveTarget = null;
+            fighter.SpellTargets = Array.Empty<int>();
         }
 
         public static float Clamp(float value, float low, float high) => Math.Max(low, Math.Min(high, value));

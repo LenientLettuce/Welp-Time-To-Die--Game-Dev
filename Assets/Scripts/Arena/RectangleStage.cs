@@ -143,6 +143,11 @@ namespace WelpTimeToDie.RectanglePrototype
         private bool captured;
         private int used;
         public Camera ArenaCamera => arenaCamera;
+        internal float SpellTargetTop(int index, RectangleFighter fighter)
+        {
+            float top = fighter.Y + fighter.BodyHeight;
+            return EnemyRig(index)?.VisualTop(top) ?? top;
+        }
         public Vector2 EnemyVerticalBounds { get; private set; }
         public Transform PlayerFollowTarget => playerAnimator != null ? playerAnimator.transform : playerBody.transform;
         private static readonly Color Blue = new Color(0.25f, 0.8f, 1f);
@@ -181,13 +186,14 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             used = 0;
             Color playerColor = world.Player.Class == FighterClass.Wizard ? PlayerPhysicsAnimator.WizardTint : Blue;
+            float playerBlend = next != null && next.Player.BlinkFrame > world.Player.BlinkFrame ? 0 : blend;
             
             // Draw Player or Physics Rig
             if (playerAnimator != null)
             {
                 var fighter = world.Player.Copy();
-                fighter.X = Mathf.Lerp(fighter.X, next?.Player.X ?? fighter.X, blend);
-                fighter.Y = Mathf.Lerp(fighter.Y, next?.Player.Y ?? fighter.Y, blend);
+                fighter.X = Mathf.Lerp(fighter.X, next?.Player.X ?? fighter.X, playerBlend);
+                fighter.Y = Mathf.Lerp(fighter.Y, next?.Player.Y ?? fighter.Y, playerBlend);
                 if (aimDirection != 0) fighter.Facing = aimDirection < 0 ? -1 : 1;
                 playerAnimator.Show(fighter, world.Frame, false);
                 DrawHealthBar(fighter.X, fighter.Y + fighter.BodyHeight, fighter, playerColor);
@@ -195,7 +201,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             else 
             {
-                DrawBody(playerBody, world.Player, next?.Player, blend, playerColor, aimDirection);
+                DrawBody(playerBody, world.Player, next?.Player, playerBlend, playerColor, aimDirection);
             }
 
             EnsureSecondGolem(world.Fighters.Count);
@@ -257,9 +263,34 @@ namespace WelpTimeToDie.RectanglePrototype
             Color magic = PlayerPhysicsAnimator.WizardTint;
             foreach (var shot in world.Projectiles)
             {
-                if (world.Fighters[shot.Owner].Class != FighterClass.Wizard) continue;
-                Box(shot.X, shot.Y, 0.44f, 0.44f, new Color(1f, 0.43f, 0.18f), 45);
-                Box(shot.X, shot.Y, 0.21f, 0.21f, new Color(1f, 0.9f, 0.48f), 45);
+                var direction = new Vector2(shot.VelocityX, shot.VelocityY).normalized;
+                if (shot.IsFireball)
+                {
+                    for (int i = 3; i >= 1; i--)
+                        Box(shot.X - direction.x * i * 0.18f, shot.Y - direction.y * i * 0.18f,
+                            0.42f - i * 0.075f, 0.42f - i * 0.075f, new Color(1f, 0.34f, 0.09f, 0.8f - i * 0.16f), 45);
+                    Box(shot.X, shot.Y, 0.44f, 0.44f, new Color(1f, 0.43f, 0.18f), 45);
+                    Box(shot.X, shot.Y, 0.21f, 0.21f, new Color(1f, 0.9f, 0.48f), 45);
+                }
+                else if (shot.MissileTarget >= 0)
+                {
+                    float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+                    Box(shot.X - direction.x * 0.23f, shot.Y - direction.y * 0.23f,
+                        0.58f, 0.14f, new Color(1f, 0.13f, 0.22f, 0.60f), angle);
+                    Box(shot.X, shot.Y, 0.38f, 0.16f, new Color(1f, 0.16f, 0.27f), angle);
+                    Box(shot.X, shot.Y, 0.19f, 0.075f, new Color(1f, 0.77f, 0.72f), angle);
+                }
+            }
+            foreach (var burst in world.SpellBursts)
+            {
+                float phase = (world.Frame - burst.Frame + 1f) / RectangleCombat.SpellBurstFrames;
+                float radius = (burst.IsFireball ? RectangleCombat.FireballRadius : RectangleCombat.ArcanePushRadius) *
+                    Mathf.Lerp(0.18f, 1, Mathf.Sqrt(phase));
+                var tint = burst.IsFireball ? new Color(1f, 0.48f, 0.15f) : magic;
+                DrawSpellRing(burst.Center, radius, burst.IsFireball ? 0.90f : 0.48f,
+                    Mathf.Lerp(0.25f, 0.04f, phase), new Color(tint.r, tint.g, tint.b, 1 - phase));
+                if (burst.IsFireball && phase < 0.5f)
+                    Box(burst.Center.x, burst.Center.y, 1.1f, 1.1f, new Color(1f, 0.82f, 0.36f, 1 - 2 * phase), 45);
             }
             foreach (var fighter in world.Fighters)
             {
@@ -273,26 +304,26 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (fighter.Move == CombatMove.MagicHit)
                 {
                     var spell = RectangleCombat.Spec(fighter, fighter.Move);
-                    float pulse = 1f - Mathf.Clamp01(Mathf.Abs(fighter.Elapsed - spell.Startup) / 5f);
-                    if (pulse > 0)
-                    {
-                        float y = fighter.Y + 1.1f;
-                        float reach = spell.Reach * (0.35f + 0.65f * pulse);
-                        var glow = new Color(magic.r, magic.g, magic.b, pulse * 0.65f);
-                        Box(fighter.X, y, reach * 2, 0.12f, glow);
-                        Box(fighter.X - reach, y, 0.24f, 0.24f, glow, 45);
-                        Box(fighter.X + reach, y, 0.24f, 0.24f, glow, 45);
-                    }
+                    float pulse = 1f - Mathf.Clamp01(Mathf.Abs(fighter.Elapsed - spell.Startup) / 2f);
+                    for (int i = 0; i < fighter.SpellTargets.Length; i++)
+                        Box(fighter.X, fighter.Y + fighter.BodyHeight + 0.16f + i * 0.22f, 0.18f, 0.18f,
+                            new Color(1f, 0.15f, 0.24f, pulse), 45);
                 }
-                if (fighter.IsWizardPlayer && fighter.Move == CombatMove.Block)
+                if (RectangleCombat.IsBlink(fighter))
                 {
-                    var shield = new Color(magic.r, magic.g, magic.b, 0.65f);
-                    float y = fighter.Y + fighter.BodyHeight / 2;
-                    Box(fighter.X - 0.65f, y, 0.08f, fighter.BodyHeight, shield);
-                    Box(fighter.X + 0.65f, y, 0.08f, fighter.BodyHeight, shield);
+                    float charge = fighter.Elapsed / (float)(RectangleCombat.Spec(fighter, fighter.Move).Duration - 1);
+                    var tint = new Color(magic.r, magic.g, magic.b, Mathf.Lerp(0.3f, 0.9f, charge));
+                    DrawSpellRing(RectangleCombat.CorePosition(fighter), Mathf.Lerp(0.95f, 0.45f, charge), 1.7f, 0.06f, tint);
                 }
-                if (fighter.Move == CombatMove.FlyUp || (fighter.IsWizardPlayer &&
-                    (fighter.Move == CombatMove.Dash || fighter.Move == CombatMove.Backstep)))
+                if (fighter.BlinkFrame > 0 && world.Frame - fighter.BlinkFrame < 3)
+                {
+                    float alpha = 1 - (world.Frame - fighter.BlinkFrame) / 3f;
+                    var tint = new Color(magic.r, magic.g, magic.b, alpha);
+                    float halfHeight = fighter.BodyHeight / 2;
+                    Box(fighter.BlinkOrigin.x, fighter.BlinkOrigin.y + halfHeight, 0.19f, fighter.BodyHeight, tint);
+                    Box(fighter.X, fighter.Y + halfHeight, 0.32f, fighter.BodyHeight, tint);
+                }
+                if (fighter.Move == CombatMove.FlyUp)
                 {
                     var trail = new Color(magic.r, magic.g, magic.b, 0.6f);
                     Box(fighter.X - 0.30f, fighter.Y - 0.18f, 0.06f, 0.45f, trail);
@@ -338,6 +369,21 @@ namespace WelpTimeToDie.RectanglePrototype
                 Box(shot.X, shot.Y, scale, scale, Color.white, angle).sprite = weapon;
             }
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        private void DrawSpellRing(Vector2 center, float radius, float heightRatio, float thickness, Color color)
+        {
+            const int segments = 24;
+            Vector2 previous = center + Vector2.right * radius;
+            for (int i = 1; i <= segments; i++)
+            {
+                float angle = i * 2 * Mathf.PI / segments;
+                Vector2 point = center + radius * new Vector2(Mathf.Cos(angle), heightRatio * Mathf.Sin(angle));
+                Vector2 delta = point - previous;
+                Vector2 middle = (point + previous) * 0.5f;
+                Box(middle.x, middle.y, delta.magnitude + thickness, thickness, color, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
+                previous = point;
+            }
         }
 
         private void DrawFinishPoint(RectangleCombat world)

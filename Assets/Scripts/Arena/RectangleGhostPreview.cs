@@ -232,7 +232,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 DimBackdrop(alpha);
                 float flash = Mathf.Lerp(fighter.HurtFlash, following.HurtFlash, blend);
                 Color color = Color.Lerp(tint, Color.white, flash * 0.09f);
-                motion.Draw(samples, sample, next, firstSample, lastSample, blend, WithAlpha(color, opacity * alpha));
+                float motionBlend = following.BlinkFrame > fighter.BlinkFrame ? 0 : blend;
+                motion.Draw(samples, sample, next, firstSample, lastSample, motionBlend, WithAlpha(color, opacity * alpha));
                 if (path != null)
                 {
                     path.startColor = WithAlpha(tint, 0.25f);
@@ -258,7 +259,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     return;
                 }
                 if (!fighter.IsAlive || fighter.Stun > 0 || RectangleCombat.IsGolemRangedMove(fighter.Move)) return;
-                if (fighter.Move == CombatMove.Block)
+                if (fighter.Move == CombatMove.Block && !fighter.IsWizardPlayer)
                 {
                     SetCue(feet, side, WithAlpha(tint, alpha * 0.95f),
                         new Vector2(0.52f, 0.34f), new Vector2(0.73f, 0.53f), new Vector2(0.81f, 1.12f), new Vector2(0.52f, 1.45f));

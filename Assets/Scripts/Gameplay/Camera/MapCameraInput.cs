@@ -8,6 +8,7 @@ namespace WelpTimeToDie.Cameras
     public sealed class MapCameraInput : MonoBehaviour
     {
         public Func<Vector2, bool> IsPointerOverHud { private get; set; }
+        public Func<Vector2, bool> IsRightClickCaptured { private get; set; }
         private MapCameraController controller;
         private Camera mapCamera;
         private Vector2 lastPointerPosition;
@@ -30,7 +31,8 @@ namespace WelpTimeToDie.Cameras
             {
                 dragOrigin = lastPointerPosition = pointer;
                 dragging = false;
-                browseGesture = mapCamera.pixelRect.Contains(pointer) && !IsOverHud(pointer);
+                browseGesture = mapCamera.pixelRect.Contains(pointer) && !IsOverHud(pointer) &&
+                    IsRightClickCaptured?.Invoke(pointer) != true;
                 if (browseGesture) controller.BeginBrowse();
             }
             if (mouse.rightButton.isPressed && browseGesture)

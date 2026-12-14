@@ -19,7 +19,11 @@ namespace WelpTimeToDie.RectanglePrototype
         public bool IsPlayer, Armored;
         public bool IsGolem;
         public bool IsWizardPlayer => IsPlayer && Class == FighterClass.Wizard;
-        public bool Charmed;
+        internal int CharmedUntil;
+        public bool Charmed => CharmedUntil > 0;
+        internal int[] SpellTargets = Array.Empty<int>();
+        internal int BlinkFrame;
+        internal Vector2 BlinkOrigin;
         public GoblinRole Goblin;
         internal int WeaponReturnsAt;
         internal int FirstSawPlayerAt = -1;
@@ -45,7 +49,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public float AimX = 1, AimY, Power = 1;
         public int[] Cooldowns = new int[Enum.GetValues(typeof(CombatMove)).Length];
         public bool IsAlive => Health > 0;
-        public bool IsReady => IsAlive && Move == CombatMove.None && Stun == 0 && !Charmed;
+        public bool IsReady => IsAlive && Move == CombatMove.None && Stun == 0;
         public bool? TerrainGrounded;
         public bool IsGrounded => VelocityY <= 0 && (TerrainGrounded ?? Y <= RectangleCombat.Ground + 0.001f);
         public int Remaining => Move == CombatMove.None ? Stun : Math.Max(0, RectangleCombat.Spec(this, Move).Duration - Elapsed);
