@@ -149,6 +149,8 @@ namespace WelpTimeToDie.RectanglePrototype
         internal static Vector2 VisorCenter(RectangleFighter turret) =>
             new Vector2(turret.X + turret.Facing * 0.22f, turret.Y + 1f);
 
+        internal VisorPhysics Visors;
+
         private void HitTurret(RectangleFighter turret, Hit hit)
         {
             if (turret.Concealed) turret.FirstSawPlayerAt = Frame;
@@ -159,7 +161,8 @@ namespace WelpTimeToDie.RectanglePrototype
             turret.Health = 0;
             turret.DetachedAt = Frame;
             turret.VisorPosition = VisorCenter(turret);
-            turret.VisorSpeed = -3.5f;
+            // A stronger strike carries the explosive shell farther in the direction of impact.
+            turret.VisorVelocity = new Vector2(Mathf.Sign(hit.Direction) * Mathf.Clamp(hit.Spec.Push - 3, 0, 8), 3.5f);
         }
 
         private void AdvanceDungeon(List<Hit> hits)
@@ -182,17 +185,20 @@ namespace WelpTimeToDie.RectanglePrototype
                 var fighter = Fighters[i];
                 if (fighter.HeldBy >= 0) AdvanceGrab(fighter);
                 if (!fighter.VisorFalling) continue;
-                fighter.VisorSpeed += FallGravity / FramesPerSecond;
                 Vector2 from = fighter.VisorPosition - Vector2.up * 0.3f;
-                Vector2 to = from + Vector2.down * (fighter.VisorSpeed / FramesPerSecond);
-                Vector2 contact = Terrain.ClipBeam(from, to);
-                fighter.VisorPosition = contact + Vector2.up * 0.3f;
-                if (fighter.VisorSpeed < 0)
+                const float dt = 1f / FramesPerSecond;
+                bool struckActor = false;
+                if (Visors != null) struckActor = Visors.Step(fighter, Fighters, FallGravity, dt);
+                else
                 {
-                    if (contact != to) fighter.VisorSpeed = 0;
-                    continue;
+                    fighter.VisorVelocity += Vector2.down * (FallGravity * dt);
+                    fighter.VisorPosition += fighter.VisorVelocity * dt;
+                    fighter.VisorAngle += 504 * fighter.Facing * dt;
                 }
-                if (contact == to) continue;
+                Vector2 to = fighter.VisorPosition - Vector2.up * 0.3f;
+                Vector2 contact = Terrain.ClipBeam(from, to);
+                if (contact == to && !struckActor && Frame - fighter.DetachedAt < 2 * FramesPerSecond) continue;
+                if (struckActor) contact = fighter.VisorPosition;
                 fighter.ExplodedAt = Frame;
                 ExplodeFireball(new RectangleProjectile
                 {

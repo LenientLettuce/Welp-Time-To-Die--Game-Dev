@@ -25,7 +25,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public readonly TMP_InputField Seed;
         public readonly Slider BlockDuration, ShieldDuration, PushStrength;
         public readonly MovementAimDial Dial;
-        public readonly Button AimLeft, AimRight, Go, Reset, Rematch, Recommendation, Preview, Generate, Randomize, Recenter, Pause, StepFrame;
+        public readonly Button AimLeft, AimRight, Go, Reset, GamePause, Rematch, ContinueLevel, Recommendation, Preview, Generate, Randomize, Recenter, Pause, StepFrame;
         public readonly Dictionary<CombatMove, Button> Moves = new Dictionary<CombatMove, Button>();
 
         private readonly TMP_FontAsset font;
@@ -87,6 +87,7 @@ namespace WelpTimeToDie.RectanglePrototype
             Go = MakeButton(actions, "Execute move >", Cyan, 155);
             var options = Strip(Footer, "Options", 2, 20);
             var mapButton = MakeButton(options, "Map & advanced controls", width: 235);
+            GamePause = MakeButton(options, "Pause  [Esc]", width: 122);
             ShortcutHint = MakeText(Rect("Keyboard shortcuts", options), "", 13, TextAlignmentOptions.MidlineRight);
             ShortcutHint.color = MutedText;
             Layout(ShortcutHint.rectTransform).flexibleWidth = 1;
@@ -150,7 +151,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 new Vector2(10, -70), new Vector2(-10, -15)), "", 44);
             ResultDetails = MakeText(At("Outcome details", result, Vector2.up, Vector2.one,
                 new Vector2(14, -116), new Vector2(-14, -70)), "", 16);
-            Rematch = MakeButton(Strip(result, "Rematch", 18, 34), "Fight again >", Cyan);
+            var endActions = Strip(result, "End actions", 18, 34);
+            Rematch = MakeButton(endActions, "Fight again", Cyan);
+            ContinueLevel = MakeButton(endActions, "Level Select");
             Result.SetActive(false);
         }
 
@@ -476,6 +479,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (width > 0) layout.preferredWidth = width;
             else layout.flexibleWidth = 1;
             var button = rect.gameObject.AddComponent<Button>();
+            button.onClick.AddListener(() => GameSound.Play(GameSound.Cue.Click));
             button.targetGraphic = Image(rect, ButtonColor);
             var label = MakeText(Fill("Label", rect, 2), title, 15);
             StyleButton(button, label, accent);
@@ -545,6 +549,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 new Vector2(-6, -8), new Vector2(6, 8));
             slider.targetGraphic = Image(handle, Cyan);
             slider.handleRect = handle;
+            slider.onValueChanged.AddListener(_ => GameSound.Adjust());
             return slider;
         }
 

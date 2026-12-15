@@ -40,6 +40,22 @@ namespace WelpTimeToDie.RectanglePrototype
                 : "No enemy in sight. Move for a clear shot.";
         }
 
+        private string Objective()
+        {
+            if (world.Finished || world.IsPractice) return string.Empty;
+            if (tutorial) return "Defeat the training golem.";
+            if (world.IsFinal)
+            {
+                if (world.GateLocked) return "Defeat the turrets and goblins to open the gate.";
+                if (!world.BossAwake) return "Cross the open gate to recover health.";
+                return world.Fighters.Exists(f => f.IsGolem && f.IsAlive)
+                    ? "Defeat the Boss Mage and summoned golems." : "Defeat the Boss Mage.";
+            }
+            if (world.Fighters.Exists(f => f.IsGolem && f.IsAlive))
+                return "Defeat both golems, then reach the exit on the right.";
+            return "Reach the blue exit on the right.";
+        }
+
         private void Render()
         {
             hud.ShowFighters(world, EnemyIntent, lockedOrder?.FighterIndex ?? -1, playing);
@@ -51,7 +67,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 : WaitingForPartner ? "Lock move >" : lockedOrder.HasValue ? "Execute both >" : "Execute move >";
             ArenaHud.Label(hud.Go, world.Player.Name + "  " + command);
             hud.Go.interactable = playing ? paused : plan != null;
-            ArenaHud.Label(hud.Pause, paused ? "Resume" : "Pause");
+            ArenaHud.Label(hud.Pause, paused ? "Resume playback" : "Pause playback");
             hud.Pause.interactable = playing;
             hud.Feedback.text = playing ? (paused ? "Playback paused" : "Resolving move")
                 : !world.Finished && world.Player.Stun > 0 ? $"{world.Player.Name} stunned for {world.Player.Stun}f. Press Continue."
@@ -65,7 +81,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     ? "Move out of enemy sight cones to Hide."
                 : choosing && plan == null ? "Choose an available move" : lockedOrder is { } first
                     ? $"{world.Fighters[first.FighterIndex].Name} locked in {RectangleCombat.Spec(world.Fighters[first.FighterIndex], first.Move).Name}."
-                    : world.Player.IsHidden ? "Hidden" : string.Empty;
+                    : world.Player.IsHidden ? "Hidden" : Objective();
             if (world.GateRecoveryUntil > world.Frame)
                 hud.Feedback.text = "The arena entrance restored some health.";
             else if (world.GateNoticeUntil > world.Frame && world.GateLocked)
@@ -181,6 +197,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 return;
             }
 
+            ArenaHud.Label(hud.ContinueLevel, world.Lost || world.IsFinal ? "Level Select" : tutorial ? "Play Level 1" : "Final Boss");
             hud.ResultTitle.text = world.Lost ? "You Lose" : "You Win";
             hud.ResultTitle.color = world.Lost ? new Color32(255, 192, 117, 255) : new Color32(116, 228, 246, 255);
             hud.ResultDetails.text = world.Lost

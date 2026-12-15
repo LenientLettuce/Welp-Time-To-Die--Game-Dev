@@ -204,7 +204,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             var copy = new RectangleCombat(stunRandomState)
             {
-                ActiveIndex = ActiveIndex, PartnerIndex = PartnerIndex,
+                Visors = Visors, ActiveIndex = ActiveIndex, PartnerIndex = PartnerIndex,
                 Frame = Frame, LastEvent = LastEvent, HazardsEnabled = HazardsEnabled,
                 IsPractice = IsPractice,
                 BossIndex = BossIndex, GateX = GateX, GateNoticeUntil = GateNoticeUntil, GateRecoveryUntil = GateRecoveryUntil,
