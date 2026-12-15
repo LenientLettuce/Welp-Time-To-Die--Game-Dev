@@ -50,7 +50,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public bool Charmed => CharmedUntil > 0;
         internal int[] SpellTargets = Array.Empty<int>();
         internal int BlinkFrame;
-        internal Vector2 BlinkOrigin;
+        internal Vector2 BlinkOrigin, BlinkDestination;
         public GoblinRole Goblin;
         internal int WeaponReturnsAt;
         internal int FirstSawPlayerAt = -1;

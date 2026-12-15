@@ -58,12 +58,11 @@ namespace WelpTimeToDie.RectanglePrototype
         private const float VelocitySmoothing = 0.12f; 
         private static readonly Color HurtTint = new Color(1f, 0.55f, 0.55f);
         private static readonly Color DeadTint = new Color(0.5f, 0.5f, 0.55f);
-        internal static readonly Color RogueTint = new Color(0.48f, 0.88f, 0.73f);
+        private static readonly Color BarbarianTint = new Color(1f, 0.80f, 0.22f);
+        internal static readonly Color RogueTint = new Color(1f, 0.31f, 0.33f);
         internal static readonly Color HiddenTint = new Color(0.62f, 0.66f, 0.66f);
-        internal static readonly Color WizardTint = new Color(0.75f, 0.42f, 1f);
-        private Material wizardMaterial;
-        private Material[] originalMaterials;
-        private bool wizardAppearance;
+        internal static readonly Color WizardTint = new Color(0.30f, 0.71f, 1f);
+        private Material classMaterial;
         private const int BoneCount = 13;
         
         [Header("Torso & Head")]
@@ -162,14 +161,16 @@ namespace WelpTimeToDie.RectanglePrototype
             wasAlive = fighter.IsAlive;
             lastFrame = frame;
 
-            bool wizard = fighter.Class == FighterClass.Wizard;
-            SetWizardAppearance(wizard);
-            Color tint = wizard
-                ? (!fighter.IsAlive ? WizardTint * new Color(0.55f, 0.55f, 0.55f) :
-                    fighter.HurtFlash > 0 ? Color.Lerp(WizardTint, Color.white, 0.55f) : WizardTint)
-                : (!fighter.IsAlive ? DeadTint : fighter.HurtFlash > 0 ? HurtTint : Color.white);
-            if (fighter.IsRoguePlayer && fighter.IsAlive)
-                tint = fighter.HurtFlash > 0 ? HurtTint : fighter.IsHidden ? HiddenTint : RogueTint;
+            Color tint;
+            if (fighter.IsPlayer)
+            {
+                ApplyClassMaterial();
+                tint = ClassTint(fighter.Class);
+                if (!fighter.IsAlive) tint = Color.Lerp(tint, DeadTint, 0.65f);
+                else if (fighter.HurtFlash > 0) tint = Color.Lerp(tint, Color.white, 0.55f);
+                else if (fighter.IsHidden) tint = Color.Lerp(tint, HiddenTint, 0.6f);
+            }
+            else tint = !fighter.IsAlive ? DeadTint : fighter.HurtFlash > 0 ? HurtTint : Color.white;
             if (preview) tint.a = 0.65f;
             foreach (var part in parts)
             {
@@ -181,25 +182,27 @@ namespace WelpTimeToDie.RectanglePrototype
             if (goblinWeapon != null) goblinWeapon.gameObject.SetActive(fighter.HasWeapon(frame));
         }
 
-        private void SetWizardAppearance(bool wizard)
+        internal static Color ClassTint(FighterClass fighterClass) => fighterClass switch
         {
-            if (wizardAppearance == wizard) return;
-            if (wizard && wizardMaterial == null)
-            {
-                var shader = Resources.Load<Shader>("CombatGhost");
-                if (shader == null) return;
-                wizardMaterial = new Material(shader) { hideFlags = HideFlags.DontSave };
-                originalMaterials = new Material[parts.Length];
-                for (int i = 0; i < parts.Length; i++) originalMaterials[i] = parts[i].sharedMaterial;
-            }
-            wizardAppearance = wizard;
-            for (int i = 0; i < parts.Length; i++)
-                parts[i].sharedMaterial = wizard ? wizardMaterial : originalMaterials[i];
+            FighterClass.Wizard => WizardTint,
+            FighterClass.Rogue => RogueTint,
+            _ => BarbarianTint
+        };
+
+        private void ApplyClassMaterial()
+        {
+            if (classMaterial != null) return;
+            var shader = Resources.Load<Shader>("CombatGhost");
+            if (shader == null) return;
+            classMaterial = new Material(shader) { name = "Player Class Colors", hideFlags = HideFlags.DontSave };
+            classMaterial.SetFloat("_DetailFloor", 0.45f);
+            foreach (var part in parts)
+                if (part != null) part.sharedMaterial = classMaterial;
         }
 
         private void OnDestroy()
         {
-            if (wizardMaterial != null) Destroy(wizardMaterial);
+            if (classMaterial != null) Destroy(classMaterial);
         }
 
         public void Simulate(float deltaTime)

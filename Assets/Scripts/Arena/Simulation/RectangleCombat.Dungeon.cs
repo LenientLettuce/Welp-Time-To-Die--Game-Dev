@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using WelpTimeToDie.Levels;
 
 namespace WelpTimeToDie.RectanglePrototype
 {
@@ -38,12 +39,12 @@ namespace WelpTimeToDie.RectanglePrototype
 
         internal void PopulateDungeon(int roomWidth, float mageX)
         {
-            float caveExit = Terrain.MaxX - roomWidth * BlockWidth;
-            // Leave room for both cave exits to meet on the dungeon side of the gate.
-            GateX = caveExit + 7 * BlockWidth;
+            // Use the same entrance column as the doorway in the backdrop.
+            int columns = Mathf.RoundToInt((Terrain.MaxX - Terrain.MinX) / BlockWidth);
+            GateX = Terrain.MinX + FinalBossArenaBackdrop.EntranceColumn(columns, roomWidth) * BlockWidth;
             float floor = Terrain.Surface(mageX);
             // Coordinates use the same 64-column design grid as BranchingCaveBuilder.
-            float Column(float x) => Mathf.LerpUnclamped(Terrain.MinX, caveExit, x / 64f);
+            float Column(float x) => Mathf.Lerp(Terrain.MinX, GateX, x / 64f);
             void Place(RectangleFighter fighter, float column, float height)
             {
                 Vector2 feet = Terrain.GroundedSpawn(Column(column), floor + height, fighter, Fighters, Fighters.Count);
@@ -63,7 +64,7 @@ namespace WelpTimeToDie.RectanglePrototype
             };
             Place(Turret(1), 18, 0);
             Place(Turret(2), 15.5f, -8);
-            Place(Turret(3), 67.5f, 0);
+            Place(Turret(3), 61.5f, 0);
             var (shield, spear, axe) = GoblinTrio(-1);
             Place(shield, 55.5f, 4);
             Place(spear, 57, 5);

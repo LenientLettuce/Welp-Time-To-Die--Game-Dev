@@ -6,9 +6,20 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         private static readonly Color Fire = new Color(1f, 0.39f, 0.15f);
         private static readonly Color SpellCore = new Color(1f, 0.93f, 0.75f);
+        private static readonly Color EnemyMagic = new Color(0.84f, 0.33f, 1f);
         private static readonly Color Dust = new Color(0.80f, 0.68f, 0.52f);
         private Sprite particleSprite;
         private Texture2D particleTexture;
+        private Material glowMaterial;
+
+        private Material GlowMaterial
+        {
+            get
+            {
+                if (glowMaterial == null) glowMaterial = Resources.Load<Material>("CombatGlow");
+                return glowMaterial != null ? glowMaterial : playerBody.sharedMaterial;
+            }
+        }
 
         private void DrawAttackEffects(RectangleCombat world, float blend = 0)
         {
@@ -22,9 +33,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (shot.IsPulse)
                 {
                     var point = new Vector2(shot.X, shot.Y);
-                    Streak(point - direction * 0.9f, point, 0.08f, Blue, 0.85f);
-                    Particle(point, 0.32f, Blue, 1, 2, Angle(direction));
-                    Particle(point, 0.15f, Color.white, 1);
+                    Streak(point - direction * 0.9f, point, 0.08f, Blue, 0.72f, glow: true);
+                    Particle(point, 0.30f, Blue, 0.85f, 2, Angle(direction), glow: true);
+                    Particle(point, 0.13f, Color.white, 1, glow: true);
                 }
                 else if (shot.IsFireball || shot.IsFireBolt)
                 {
@@ -37,16 +48,18 @@ namespace WelpTimeToDie.RectanglePrototype
                         Particle(point - direction * (i * 0.17f * scale) + normal * spread,
                             scale * (0.32f - i * 0.032f), Fire, 0.92f - i * 0.10f, 1.55f, Angle(direction));
                     }
-                    Particle(point, 0.62f * scale, Fire, 0.92f);
-                    Particle(point + direction * 0.08f, 0.32f * scale, SpellCore, 1);
+                    Particle(point, 0.56f * scale, Fire, 0.9f, glow: true);
+                    Particle(point + direction * 0.08f, 0.26f * scale, SpellCore, 1, glow: true);
                 }
                 else if (shot.MissileTarget >= 0)
                 {
-                    float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
-                    Box(shot.X - direction.x * 0.23f, shot.Y - direction.y * 0.23f,
-                        0.58f, 0.14f, new Color(1f, 0.13f, 0.22f, 0.60f), angle);
-                    Box(shot.X, shot.Y, 0.38f, 0.16f, new Color(1f, 0.16f, 0.27f), angle);
-                    Box(shot.X, shot.Y, 0.19f, 0.075f, new Color(1f, 0.77f, 0.72f), angle);
+                    var point = new Vector2(shot.X, shot.Y);
+                    Color tint = world.Fighters[shot.Owner].IsBossMage ? EnemyMagic : magic;
+                    float angle = Angle(direction);
+                    Particle(point - direction * 0.24f, 0.20f, tint, 0.50f, 3.1f, angle);
+                    Particle(point, 0.24f, tint, 0.90f, 1.8f, angle, glow: true);
+                    Particle(point + direction * 0.05f, 0.11f, Color.Lerp(tint, Color.white, 0.65f),
+                        1, 1.65f, angle, glow: true);
                 }
             }
             foreach (var burst in world.SpellBursts)
@@ -57,10 +70,10 @@ namespace WelpTimeToDie.RectanglePrototype
                 float radius = fullRadius * Mathf.Lerp(0.18f, 1, Mathf.Sqrt(phase));
                 var tint = burst.IsFireball ? new Color(1f, 0.48f, 0.15f) : magic;
                 DrawSpellRing(burst.Center, radius, burst.IsFireball ? 0.90f : 0.48f,
-                    Mathf.Lerp(0.25f, 0.04f, phase), new Color(tint.r, tint.g, tint.b, 1 - phase));
+                    Mathf.Lerp(0.25f, 0.04f, phase), new Color(tint.r, tint.g, tint.b, 0.75f * (1 - phase)), glow: true);
                 if (burst.IsFireball)
                 {
-                    Particle(burst.Center, 1.65f, SpellCore, Mathf.Max(0, 1 - 2 * phase));
+                    Particle(burst.Center, 1.4f, SpellCore, Mathf.Max(0, 1 - 2 * phase), glow: true);
                     for (int i = 0; i < 12; i++)
                     {
                         Vector2 ray = Unit(i * 2.39996f);
@@ -79,20 +92,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     Box(fighter.X - 0.26f, y - 0.12f, 0.10f, 0.10f, magic, 45);
                     Box(fighter.X + 0.26f, y - 0.12f, 0.10f, 0.10f, magic, 45);
                 }
-                if (RectangleCombat.IsBlink(fighter))
-                {
-                    float charge = fighter.Elapsed / (float)(RectangleCombat.Spec(fighter, fighter.Move).Duration - 1);
-                    var tint = new Color(magic.r, magic.g, magic.b, Mathf.Lerp(0.3f, 0.9f, charge));
-                    DrawSpellRing(RectangleCombat.CorePosition(fighter), Mathf.Lerp(0.95f, 0.45f, charge), 1.7f, 0.06f, tint);
-                }
-                if (fighter.BlinkFrame > 0 && world.Frame - fighter.BlinkFrame < 3)
-                {
-                    float alpha = 1 - (world.Frame - fighter.BlinkFrame) / 3f;
-                    var tint = new Color(magic.r, magic.g, magic.b, alpha);
-                    float halfHeight = fighter.BodyHeight / 2;
-                    Box(fighter.BlinkOrigin.x, fighter.BlinkOrigin.y + halfHeight, 0.19f, fighter.BodyHeight, tint);
-                    Box(fighter.X, fighter.Y + halfHeight, 0.32f, fighter.BodyHeight, tint);
-                }
+                DrawBlinkEffects(fighter, world.Frame + blend, magic);
                 DrawShield(world, fighter);
                 DrawClassEffects(world, fighter, amber, magic, blend);
                 if (fighter.RockSpikeUntil > world.Frame)
@@ -119,10 +119,10 @@ namespace WelpTimeToDie.RectanglePrototype
                     float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
                     var midpoint = start + delta / 2;
                     float glowSize = firing ? 0.32f : 0.24f;
-                    Box(start.x, start.y, glowSize, glowSize, amber, 45);
+                    Particle(start, glowSize, amber, firing ? 1 : 0.7f, glow: firing);
                     var beam = firing ? amber : new Color(amber.r, amber.g, amber.b, 0.48f);
-                    Box(midpoint.x, midpoint.y, delta.magnitude, firing ? 0.22f : 0.035f, beam, angle);
-                    if (firing) Box(midpoint.x, midpoint.y, delta.magnitude, 0.08f, Color.white, angle);
+                    Box(midpoint.x, midpoint.y, delta.magnitude, firing ? 0.20f : 0.035f, beam, angle, glow: firing);
+                    if (firing) Box(midpoint.x, midpoint.y, delta.magnitude, 0.06f, SpellCore, angle, glow: true);
                 }
             }
             foreach (var shot in world.Projectiles)
@@ -139,6 +139,52 @@ namespace WelpTimeToDie.RectanglePrototype
             foreach (var cue in world.CombatCues)
                 DrawCombatCue(cue, Mathf.Clamp01((world.Frame - cue.Frame + blend) / RectangleCombat.CombatCueFrames));
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        private void DrawBlinkEffects(RectangleFighter fighter, float frame, Color magic)
+        {
+            if (RectangleCombat.IsBlink(fighter))
+            {
+                float charge = Mathf.InverseLerp(0, RectangleCombat.Spec(fighter, fighter.Move).Startup, fighter.Elapsed);
+                if (charge < 1)
+                {
+                    Vector2 center = RectangleCombat.CorePosition(fighter);
+                    float radius = Mathf.Lerp(0.85f, 0.28f, charge);
+                    for (int i = 0; i < 10; i++)
+                    {
+                        Vector2 ray = Unit(i * 2.39996f + frame * 0.55f);
+                        Vector2 mote = center + radius * new Vector2(ray.x, ray.y * 1.4f);
+                        Particle(mote, 0.13f, magic, Mathf.Lerp(0.45f, 0.9f, charge), 1.5f, Angle(ray), glow: true);
+                    }
+                }
+            }
+
+            const float duration = 8;
+            float age = frame - fighter.BlinkFrame;
+            if (fighter.BlinkFrame <= 0 || age >= duration) return;
+            float phase = Mathf.Clamp01(age / duration);
+            float fade = 1 - phase;
+            Vector2 offset = Vector2.up * fighter.BodyHeight * 0.5f;
+            Vector2 origin = fighter.BlinkOrigin + offset;
+            Vector2 destination = fighter.BlinkDestination + offset;
+            float angle = Angle(destination - origin);
+            Color core = Color.Lerp(magic, Color.white, 0.75f);
+            for (int i = 1; i <= 9; i++)
+            {
+                Vector2 point = Vector2.Lerp(origin, destination, i / 10f);
+                Particle(point, 0.13f, magic, fade * 0.68f, 2.4f, angle, glow: true);
+            }
+            for (int endpoint = 0; endpoint < 2; endpoint++)
+            {
+                Vector2 center = endpoint == 0 ? origin : destination;
+                Particle(center, Mathf.Lerp(0.32f, 0.85f, phase), core, fade * fade, glow: true);
+                for (int i = 0; i < 13; i++)
+                {
+                    Vector2 ray = Unit(i * 2.39996f);
+                    Vector2 mote = center + ray * (0.15f + phase * (0.5f + i % 4 * 0.19f));
+                    Particle(mote, 0.14f, i % 3 == 0 ? core : magic, fade, 1.6f, Angle(ray), glow: true);
+                }
+            }
         }
 
         private void DrawClassEffects(RectangleCombat world, RectangleFighter fighter, Color amber, Color magic, float blend)
@@ -202,7 +248,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
             float charge = Mathf.Clamp01(elapsed / Mathf.Max(1, spec.Startup));
             float fade = 1 - Mathf.Clamp01((elapsed - release) * 0.5f);
-            Color tint = fire ? Fire : missile ? new Color(1f, 0.28f, 0.50f) : magic;
+            Color tint = fire ? Fire : fighter.IsBossMage ? EnemyMagic : magic;
             Vector2 direction = fire ? aim : Vector2.right * fighter.Facing;
             Vector2 focus = center + direction * Mathf.Lerp(0.28f, 0.69f, charge) + Vector2.up * 0.27f;
             if (fire && fighter.IsRoguePlayer) focus -= Vector2.up * 0.23f;
@@ -215,7 +261,8 @@ namespace WelpTimeToDie.RectanglePrototype
                     fade * Mathf.Lerp(0.74f, 1, charge), 1.65f, Angle(ray));
             }
             Particle(focus, Mathf.Lerp(0.23f, 0.62f, charge), tint, fade * 0.85f);
-            Particle(focus, Mathf.Lerp(0.10f, 0.26f, charge), SpellCore, fade);
+            Particle(focus, Mathf.Lerp(0.10f, 0.23f, charge), Color.Lerp(tint, Color.white, 0.65f),
+                fade, glow: true);
         }
 
         private void DrawMeleeTrail(RectangleCombat world, RectangleFighter fighter, MoveSpec spec, float blend)
@@ -298,15 +345,16 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        private void Streak(Vector2 from, Vector2 to, float width, Color tint, float alpha)
+        private void Streak(Vector2 from, Vector2 to, float width, Color tint, float alpha, bool glow = false)
         {
             var delta = to - from;
             var center = (from + to) / 2;
             tint.a *= alpha;
-            Box(center.x, center.y, delta.magnitude + 0.02f, width, tint, Angle(delta));
+            Box(center.x, center.y, delta.magnitude + 0.02f, width, tint, Angle(delta), glow);
         }
 
-        private void Particle(Vector2 point, float size, Color tint, float alpha, float stretch = 1, float angle = 0)
+        private void Particle(Vector2 point, float size, Color tint, float alpha, float stretch = 1, float angle = 0,
+            bool glow = false)
         {
             if (alpha <= 0 || size <= 0) return;
             if (particleSprite == null)
@@ -329,7 +377,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 particleSprite.hideFlags = HideFlags.DontSave;
             }
             tint.a *= alpha;
-            Box(point.x, point.y, size * stretch, size, tint, angle).sprite = particleSprite;
+            Box(point.x, point.y, size * stretch, size, tint, angle, glow).sprite = particleSprite;
         }
 
         private static float Angle(Vector2 direction) => Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
@@ -390,7 +438,8 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        private void DrawSpellRing(Vector2 center, float radius, float heightRatio, float thickness, Color color)
+        private void DrawSpellRing(Vector2 center, float radius, float heightRatio, float thickness, Color color,
+            bool glow = false)
         {
             const int segments = 24;
             Vector2 previous = center + Vector2.right * radius;
@@ -400,7 +449,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 Vector2 point = center + radius * new Vector2(Mathf.Cos(angle), heightRatio * Mathf.Sin(angle));
                 Vector2 delta = point - previous;
                 Vector2 middle = (point + previous) * 0.5f;
-                Box(middle.x, middle.y, delta.magnitude + thickness, thickness, color, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
+                Box(middle.x, middle.y, delta.magnitude + thickness, thickness, color,
+                    Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, glow);
                 previous = point;
             }
         }

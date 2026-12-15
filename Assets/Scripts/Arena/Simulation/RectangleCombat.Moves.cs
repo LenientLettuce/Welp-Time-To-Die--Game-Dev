@@ -153,7 +153,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (spellTargets == null) return false;
                 foreach (var pair in spellTargets)
                 {
-                    if (pair.Value < 1 || pair.Value > limit - targets.Count || !CanTargetSpell(index, pair.Key))
+                    if (pair.Value < 1 || pair.Value > limit - targets.Count || !CanTargetSpell(index, pair.Key, move))
                         return false;
                     for (int missile = 0; missile < pair.Value; missile++) targets.Add(pair.Key);
                 }

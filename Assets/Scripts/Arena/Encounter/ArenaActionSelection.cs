@@ -70,7 +70,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public bool ChangeSpellTarget(RectangleCombat world, int index, bool add)
         {
-            if (!world.CanTargetSpell(world.ActiveIndex, index)) return false;
+            if (!world.CanTargetSpell(world.ActiveIndex, index, Move)) return false;
             spellTargets.TryGetValue(index, out int previous);
             if (Move == CombatMove.Charm)
             {
@@ -119,7 +119,7 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 for (int i = 1; i < world.Fighters.Count; i++)
                 {
-                    if (world.CanTargetSpell(world.ActiveIndex, i) || !spellTargets.Remove(i, out int count)) continue;
+                    if (world.CanTargetSpell(world.ActiveIndex, i, Move) || !spellTargets.Remove(i, out int count)) continue;
                     if (Move == CombatMove.MagicHit) AssignedMissiles -= count;
                 }
 

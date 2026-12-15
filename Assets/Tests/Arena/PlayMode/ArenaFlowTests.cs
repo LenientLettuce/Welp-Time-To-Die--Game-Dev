@@ -538,8 +538,9 @@ namespace WelpTimeToDie.Tests
             Assert.That(upper.Player.Y, Is.GreaterThan(-1f));
             upper = CrossGap(upper, -29f, -26f);
             upper = CrossGap(upper, -3f, 0f);
+            upper = WalkTo(upper, 8f);
+            Assert.That(upper.Player.Y, Is.GreaterThan(0.1f), "The upper route should lead to the shared landing.");
             upper = WalkTo(upper, 16f);
-            Assert.That(upper.Player.Y, Is.GreaterThan(0.1f), "The upper route should open above the arena.");
             Assert.That(upper.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.None));
             Assert.That(WalkTo(upper, 24f).Fighters.Find(f => f.IsBossMage).Move, Is.Not.EqualTo(CombatMove.None));
 
@@ -552,9 +553,20 @@ namespace WelpTimeToDie.Tests
             lower = CrossGap(lower, -28f, -25f);
             lower = CrossGap(lower, -14f, -10f, 0.43f);
             lower = CrossGap(lower, 0f, 3f);
+            lower = WalkTo(lower, 12f);
+            var junction = lower.Copy();
+            var remainingGuard = junction.Fighters.Find(f => f.IsTurret);
+            remainingGuard.Health = remainingGuard.MaxHealth;
+            junction.Player.X = 12.5f;
+            junction.Player.Y = 0.002f;
+            junction.Player.VelocityX = junction.Player.VelocityY = 0;
+            junction = Resolve(junction, CombatMove.Jump, -0.36f, 1f, 0.6f);
+            Assert.That(junction.Player.X, Is.LessThan(9f), "The lower route must reconnect to the upper ledge before the locked gate.");
+            Assert.That(junction.Player.Y, Is.GreaterThan(5f));
+
+            lower.Player.Health = 1;
             lower = WalkTo(lower, 16f);
             Assert.That(lower.Player.Y, Is.EqualTo(0f).Within(0.03f));
-            lower.Player.Health = 1;
             lower = WalkTo(lower, 24f);
             Assert.That(lower.Fighters.Find(f => f.IsBossMage).Move, Is.Not.EqualTo(CombatMove.None));
             Assert.That(lower.Player.Health, Is.EqualTo(Mathf.Ceil(lower.Player.MaxHealth * 0.75f)));
@@ -577,23 +589,39 @@ namespace WelpTimeToDie.Tests
         {
             yield return SceneManager.LoadSceneAsync(FinalBossScene);
             var live = Object.FindFirstObjectByType<RectangleArena>().World;
+            var backdrop = GameObject.Find("Arena Backdrop").GetComponent<UnityEngine.Tilemaps.Tilemap>();
+            var jamb = backdrop.GetTile(new Vector3Int(14, 2, 0));
+            Assert.That(jamb, Is.Not.Null);
+            Assert.That(backdrop.GetTile(new Vector3Int(13, 2, 0)), Is.SameAs(jamb));
+            Assert.That(backdrop.GetTile(new Vector3Int(12, 2, 0)), Is.Not.SameAs(jamb));
+            foreach (var guard in live.Fighters.FindAll(f => f.IsTurret || f.Goblin != GoblinRole.None))
+                Assert.That(guard.X + guard.HalfWidth, Is.LessThan(14), guard.Name);
             foreach (float y in new[] { 0.002f, 7.002f })
             {
                 var world = live.Copy();
                 DefeatDungeonGuards(world);
                 var last = world.Fighters.Find(f => f.IsTurret);
                 last.Health = 1;
-                world.Player.X = 20;
+                world.Player.X = 13;
                 world.Player.Y = y;
                 world = Resolve(world, CombatMove.Move);
-                Assert.That(world.Player.X, Is.LessThan(20.55f));
+                Assert.That(world.Player.X + world.Player.HalfWidth, Is.LessThan(14));
                 Assert.That(world.Player.VelocityX, Is.LessThan(0));
                 Assert.That(world.LastEvent, Is.EqualTo("This area currently cannot be accessed"));
                 world.Player.Class = FighterClass.Wizard;
                 world = Resolve(world, CombatMove.Backstep, 1, 0);
-                Assert.That(world.Player.X, Is.LessThan(21));
+                Assert.That(world.Player.X + world.Player.HalfWidth, Is.LessThan(14));
                 Assert.That(world.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.None));
             }
+
+            var knockback = live.Copy();
+            var goblin = knockback.Fighters.Find(f => f.Goblin == GoblinRole.Shield);
+            goblin.X = 13.2f;
+            goblin.Y = 0.002f;
+            goblin.VelocityX = 18;
+            knockback.Step();
+            Assert.That(goblin.X + goblin.HalfWidth, Is.LessThanOrEqualTo(14),
+                "Knockback must leave the goblin on the cave side of the gate.");
         }
 
         [UnityTest]
@@ -688,6 +716,13 @@ namespace WelpTimeToDie.Tests
             world.Player.X = 36.5f;
             world.Step();
             var mage = world.Fighters.Find(f => f.IsBossMage);
+            var wizard = world.Copy();
+            wizard.Player.Class = FighterClass.Wizard;
+            int bossIndex = world.Fighters.IndexOf(mage);
+            var target = new System.Collections.Generic.Dictionary<int, int> { [bossIndex] = 1 };
+            Assert.That(wizard.CanTargetSpell(0, bossIndex, CombatMove.Charm), Is.False);
+            Assert.That(wizard.Start(0, CombatMove.Charm, 1, 0, spellTargets: target), Is.False);
+            Assert.That(wizard.Start(0, CombatMove.MagicHit, 1, 0, spellTargets: target), Is.True);
             var punch = world.Copy();
             punch.PlanEnemies();
             Assert.That(punch.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.Punch));

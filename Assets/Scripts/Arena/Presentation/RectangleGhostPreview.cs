@@ -241,21 +241,22 @@ namespace WelpTimeToDie.RectanglePrototype
                 float opacity = fighter.IsPlayer ? 0.90f : 0.82f;
                 DimBackdrop(alpha);
                 float flash = Mathf.Lerp(fighter.HurtFlash, following.HurtFlash, blend);
-                Color color = Color.Lerp(tint, Color.white, flash * 0.09f);
+                Color actionTint = fighter.IsPlayer ? PlayerPhysicsAnimator.ClassTint(fighter.Class) : tint;
+                Color color = Color.Lerp(actionTint, Color.white, flash * 0.09f);
                 float motionBlend = following.BlinkFrame > fighter.BlinkFrame ? 0 : blend;
                 motion.Draw(samples, sample, next, firstSample, lastSample, motionBlend, WithAlpha(color, opacity * alpha));
                 if (path != null)
                 {
-                    path.startColor = WithAlpha(tint, 0.25f);
-                    path.endColor = WithAlpha(tint, 0.45f);
-                    destination.startColor = destination.endColor = WithAlpha(tint, 0.90f);
+                    path.startColor = WithAlpha(actionTint, 0.25f);
+                    path.endColor = WithAlpha(actionTint, 0.45f);
+                    destination.startColor = destination.endColor = WithAlpha(actionTint, 0.90f);
                 }
                 cue.enabled = false;
-                if (showActionCue) DrawCue(fighter, following, blend, alpha);
+                if (showActionCue) DrawCue(fighter, following, blend, alpha, actionTint);
                 return cue.enabled;
             }
 
-            private void DrawCue(RectangleFighter fighter, RectangleFighter following, float blend, float alpha)
+            private void DrawCue(RectangleFighter fighter, RectangleFighter following, float blend, float alpha, Color tint)
             {
                 if (alpha <= 0f) return;
                 Vector3 feet = Vector3.LerpUnclamped(Feet(fighter), Feet(following), blend);

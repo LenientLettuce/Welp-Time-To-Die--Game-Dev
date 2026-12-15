@@ -59,7 +59,8 @@ namespace WelpTimeToDie.RectanglePrototype
         private float LeftLimit(RectangleFighter fighter) =>
             Terrain == null ? 0.6f * fighter.SizeMultiplier : Terrain.MinX + fighter.HalfWidth;
         private float RightLimit(RectangleFighter fighter) =>
-            Terrain == null ? Width - 0.6f * fighter.SizeMultiplier : Terrain.MaxX - fighter.HalfWidth;
+            Terrain == null ? Width - 0.6f * fighter.SizeMultiplier :
+                (IsFinal && fighter.Goblin != GoblinRole.None ? GateX : Terrain.MaxX) - fighter.HalfWidth;
         public int Frame { get; private set; }
         internal int LastPlayerBlockFrame { get; private set; }
         private List<(string Move, float Damage)> playerHitsThisFrame;

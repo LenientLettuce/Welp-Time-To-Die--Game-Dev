@@ -4,6 +4,7 @@ Shader "Welp Time To Die/Combat Ghost"
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
+        _DetailFloor ("Minimum Detail Brightness", Range(0,1)) = 0.72
         [HideInInspector] _RendererColor ("Renderer Color", Color) = (1,1,1,1)
         [HideInInspector] _Flip ("Flip", Vector) = (1,1,1,1)
         [PerRendererData] _AlphaTex ("External Alpha", 2D) = "white" {}
@@ -26,10 +27,12 @@ Shader "Welp Time To Die/Combat Ghost"
             #pragma multi_compile _ ETC1_EXTERNAL_ALPHA
             #include "UnitySprites.cginc"
 
+            fixed _DetailFloor;
+
             fixed4 GhostFragment(v2f input) : SV_Target
             {
                 fixed4 sprite = SampleSpriteTexture(input.texcoord);
-                fixed detail = lerp(0.72, 1.0, dot(sprite.rgb, fixed3(0.299, 0.587, 0.114)));
+                fixed detail = lerp(_DetailFloor, 1.0, dot(sprite.rgb, fixed3(0.299, 0.587, 0.114)));
                 fixed alpha = sprite.a * input.color.a;
                 return fixed4(input.color.rgb * detail * alpha, alpha);
             }

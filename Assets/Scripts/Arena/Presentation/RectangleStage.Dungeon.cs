@@ -117,7 +117,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 Vector2 end = origin + new Vector2(turret.AimX, turret.AimY) * RectangleCombat.TurretRange;
                 if (turret.Elapsed < release)
                     Streak(origin, world.Terrain.ClipBeam(origin, end), 0.024f, Blue, charge * 0.62f);
-                Particle(origin, charge * 0.6f, Blue, 1);
+                Particle(origin, charge * 0.42f, Blue, 0.85f, glow: turret.Elapsed >= release);
             }
             var boss = world.Fighters[world.BossIndex];
             var center = RectangleCombat.CorePosition(boss);
@@ -127,7 +127,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (boss.Move == CombatMove.Summon && boss.Elapsed < spec.Startup)
             {
                 float charge = (boss.Elapsed + blend) / spec.Startup;
-                DrawSpellRing(new Vector2(boss.X, boss.Y + 0.12f), 3.6f, 0.17f, 0.09f, Violet);
+                DrawSpellRing(new Vector2(boss.X, boss.Y + 0.12f), 3.6f, 0.17f, 0.09f, EnemyMagic, glow: true);
                 for (int i = 0; i < 28; i++)
                 {
                     float t = Mathf.Repeat(time * 0.04f + i / 28f, 1);
@@ -156,7 +156,7 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 if (!golem.IsGolem) continue;
                 var feet = new Vector2(golem.X, golem.Y);
-                DrawSpellRing(feet, 1.8f, 0.22f, 0.12f, new Color(0.9f, 0.5f, 1, 1 - phase));
+                DrawSpellRing(feet, 1.8f, 0.22f, 0.12f, new Color(0.9f, 0.5f, 1, 1 - phase), glow: true);
                 for (int i = 0; i < 16; i++)
                     Particle(feet + new Vector2(Mathf.Cos(i * 2.4f) * 1.4f, phase * (3 + i % 3)),
                         0.31f, i % 2 == 0 ? Violet : SpellCore, 1 - phase, 3, 90);

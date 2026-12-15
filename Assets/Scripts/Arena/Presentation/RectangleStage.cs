@@ -280,7 +280,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (playerAnimator != null) playerAnimator.ResetRig();
                 if (partnerRig != null) partnerRig.ResetRig();
             }
-            Color playerColor = world.ActiveIndex == 0 ? Blue : Violet;
+            Color playerColor = PlayerPhysicsAnimator.ClassTint(world.Player.Class);
             float playerBlend = next != null && next.Player.BlinkFrame > world.Player.BlinkFrame ? 0 : blend;
             
             // Draw Player or Physics Rig
@@ -381,9 +381,10 @@ namespace WelpTimeToDie.RectanglePrototype
                 ? new Vector3(2 * fighter.HalfWidth, fighter.BodyHeight, 1)
                 : new Vector3(fighter.BodyHeight, 0.3f, 1);
             body.transform.rotation = Quaternion.identity;
-            body.color = !fighter.IsAlive ? Color.gray : fighter.HurtFlash > 0 ? Color.Lerp(color, Color.white, fighter.HurtFlash / 4f) : color;
+            if (fighter.IsHidden) color = Color.Lerp(color, PlayerPhysicsAnimator.HiddenTint, 0.6f);
+            body.color = !fighter.IsAlive ? Color.Lerp(color, Color.gray, 0.65f)
+                : fighter.HurtFlash > 0 ? Color.Lerp(color, Color.white, fighter.HurtFlash / 5f) : color;
             if (!fighter.IsAlive) return;
-            if (fighter.IsRoguePlayer) body.color = fighter.IsHidden ? PlayerPhysicsAnimator.HiddenTint : PlayerPhysicsAnimator.RogueTint;
             if (action == CombatMove.Dodge)
             {
                 body.transform.rotation = Quaternion.Euler(0, 0, -facing * elapsed * 45);
@@ -432,7 +433,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (fill > 0) Box(x - (barWidth - fill) / 2, barY, fill, 0.07f, color);
         }
 
-        private SpriteRenderer Box(float x, float y, float width, float height, Color color, float angle = 0)
+        private SpriteRenderer Box(float x, float y, float width, float height, Color color, float angle = 0, bool glow = false)
         {
             if (used == overlays.Count)
             {
@@ -440,13 +441,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 go.transform.SetParent(transform, false);
                 var sprite = go.AddComponent<SpriteRenderer>();
                 sprite.sprite = playerBody.sprite;
-                sprite.sharedMaterial = playerBody.sharedMaterial;
                 sprite.sortingOrder = 10;
                 overlays.Add(sprite);
             }
             var item = overlays[used++];
             item.enabled = true;
             item.sprite = playerBody.sprite;
+            item.sharedMaterial = glow ? GlowMaterial : playerBody.sharedMaterial;
             item.transform.position = new Vector3(x, y, 0);
             item.transform.localScale = new Vector3(width, height, 1);
             item.transform.rotation = Quaternion.Euler(0, 0, angle);
