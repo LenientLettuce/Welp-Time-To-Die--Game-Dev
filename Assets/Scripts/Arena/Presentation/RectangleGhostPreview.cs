@@ -115,7 +115,7 @@ namespace WelpTimeToDie.RectanglePrototype
             bool playerHit = index > 0 && frame.Player.HurtFlash == 4;
             bool contact = playerHit;
             for (int i = 1; i < frame.Fighters.Count; i++) contact |= index > 0 && frame.Fighters[i].HurtFlash == 4;
-            bool playerCue = player.Draw(index, next, blend, alpha, !contact);
+            bool playerCue = player.Draw(index, next, blend, alpha, frame.IsFinal, !contact);
             for (int i = 0; i < enemies.Length; i++)
             {
                 if (i + 1 >= frame.Fighters.Count)
@@ -125,7 +125,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
                 var fighter = frame.DisplayFighter(i + 1);
                 bool close = Mathf.Abs(frame.Player.X - fighter.X) < 2.4f && Mathf.Abs(frame.Player.Y - fighter.Y) < 1.6f;
-                enemies[i]?.Draw(index, next, blend, alpha, !contact && (!close || !playerCue));
+                enemies[i]?.Draw(index, next, blend, alpha, frame.IsFinal, !contact && (!close || !playerCue));
             }
             return frame;
         }
@@ -234,14 +234,14 @@ namespace WelpTimeToDie.RectanglePrototype
                 destination.SetPosition(3, end + Vector3.left * radius);
             }
 
-            public bool Draw(int sample, int next, float blend, float alpha, bool showActionCue)
+            public bool Draw(int sample, int next, float blend, float alpha, bool darkBackground, bool showActionCue)
             {
                 var fighter = fighters[sample];
                 var following = fighters[next];
                 float opacity = fighter.IsPlayer ? 0.90f : 0.82f;
                 DimBackdrop(alpha);
                 float flash = Mathf.Lerp(fighter.HurtFlash, following.HurtFlash, blend);
-                Color actionTint = fighter.IsPlayer ? PlayerPhysicsAnimator.ClassTint(fighter.Class) : tint;
+                Color actionTint = fighter.IsPlayer ? PlayerPhysicsAnimator.ClassTint(fighter.Class, darkBackground) : tint;
                 Color color = Color.Lerp(actionTint, Color.white, flash * 0.09f);
                 float motionBlend = following.BlinkFrame > fighter.BlinkFrame ? 0 : blend;
                 motion.Draw(samples, sample, next, firstSample, lastSample, motionBlend, WithAlpha(color, opacity * alpha));

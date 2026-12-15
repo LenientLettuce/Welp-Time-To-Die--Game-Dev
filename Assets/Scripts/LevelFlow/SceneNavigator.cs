@@ -48,13 +48,14 @@ namespace WelpTimeToDie.LevelFlow
 
         private void Start()
         {
-            // GameSound.StartMusic();
+            GameSound.Enter(gameObject);
             SetupMenus();
             if (gameObject.scene.path != MenuScene)
             {
                 var levelButton = transform.Find("LevelSelectButton")?.GetComponent<Button>();
                 if (levelButton != null)
                 {
+                    levelButton.onClick.AddListener(GameSound.Click);
                     var playerButton = Instantiate(levelButton, levelButton.transform.parent);
                     playerButton.name = "PlayerSelectButton";
                     ((RectTransform)playerButton.transform).anchoredPosition += Vector2.left * 130;
@@ -153,7 +154,7 @@ namespace WelpTimeToDie.LevelFlow
             button.gameObject.SetActive(true);
             button.GetComponentInChildren<TMP_Text>().text = label;
             button.onClick = new Button.ButtonClickedEvent();
-            // button.onClick.AddListener(() => GameSound.Play(GameSound.Cue.Click));
+            button.onClick.AddListener(GameSound.Click);
             button.onClick.AddListener(select);
         }
 

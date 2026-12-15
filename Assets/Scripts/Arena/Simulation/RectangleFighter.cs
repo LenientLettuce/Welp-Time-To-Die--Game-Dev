@@ -70,6 +70,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public float Health;
         public int MaxHealth, Stun, HurtFlash, HazardCooldown;
         public CombatMove Move;
+        internal CombatMove StartedThisFrame;
         public int Elapsed;
         public int BlockFrames = RectangleCombat.DefaultBlockFrames;
         public int HitTargets;

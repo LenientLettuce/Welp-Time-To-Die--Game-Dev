@@ -479,7 +479,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (width > 0) layout.preferredWidth = width;
             else layout.flexibleWidth = 1;
             var button = rect.gameObject.AddComponent<Button>();
-            // button.onClick.AddListener(() => GameSound.Play(GameSound.Cue.Click));
+            button.onClick.AddListener(GameSound.Click);
             button.targetGraphic = Image(rect, ButtonColor);
             var label = MakeText(Fill("Label", rect, 2), title, 15);
             StyleButton(button, label, accent);
@@ -549,7 +549,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 new Vector2(-6, -8), new Vector2(6, 8));
             slider.targetGraphic = Image(handle, Cyan);
             slider.handleRect = handle;
-            // slider.onValueChanged.AddListener(_ => GameSound.Adjust());
             return slider;
         }
 

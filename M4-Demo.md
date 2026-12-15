@@ -41,6 +41,6 @@ Use the repository history to find a before-and-after comparison for the check-i
 
 ## Before submitting
 
-- Replace TBD entries in Credits and Assets/Resources/AssetNotices.txt with the team names, source links, authors and applicable license terms. Check redistribution rights for all imported art.
+- Confirm each itch.io tile pack license with its creator. Check redistribution rights for all imported art.
 - Bring actual M2 and M3.5 evidence for the progress comparison. Rehearse the live demo and keep a backup recording.
 - Submit individual peer evaluations. Check the separate M4 document for bonus requirements.

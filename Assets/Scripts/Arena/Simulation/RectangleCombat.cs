@@ -268,6 +268,7 @@ namespace WelpTimeToDie.RectanglePrototype
             bool stunEnded = false;
             foreach (var fighter in Fighters)
             {
+                fighter.StartedThisFrame = CombatMove.None;
                 if (fighter.HurtFlash > 0) fighter.HurtFlash--;
                 if (!fighter.IsAlive) continue;
                 if (!fighter.IsRepelled) fighter.RepelledBy = -1;
@@ -285,7 +286,11 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
                 if (fighter.Move == CombatMove.None) continue;
                 fighter.Elapsed++;
-                if (fighter.Elapsed == 1) BeginMotion(fighter);
+                if (fighter.Elapsed == 1)
+                {
+                    fighter.StartedThisFrame = fighter.Move;
+                    BeginMotion(fighter);
+                }
             }
             return stunEnded;
         }

@@ -176,7 +176,6 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void SetMovementAim(Vector2 aim)
         {
-            // GameSound.Adjust();
             if (Choosing && UsesMovementAim && action.SetMovementAim(aim))
             {
                 RefreshPrediction();
@@ -339,7 +338,6 @@ namespace WelpTimeToDie.RectanglePrototype
             if (world == null || plan == null) return;
             if (WaitingForPartner)
             {
-                // GameSound.Play(GameSound.Cue.Confirm);
                 lockedOrder = action.CreateOrder(world, DefenseDuration, hud.PushStrength.value / 100f);
                 world.PassTurn();
                 ResetAction();
@@ -347,7 +345,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 ShowPartnerGuide();
                 return;
             }
-            // GameSound.Play(GameSound.Cue.Confirm);
             activePlan = plan;
             playing = true;
             paused = false;
@@ -413,7 +410,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             var previous = world;
             world = next;
-            // GameSound.Resolve(previous, next);
+            GameSound.Resolve(next);
             analytics.RecordFrame(previous, next);
         }
 

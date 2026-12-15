@@ -13,18 +13,21 @@ namespace WelpTimeToDie.LevelFlow
         Page page;
         RectangleArena arena;
         RectTransform canvasRoot, overlay;
-        TMP_FontAsset menuFont;
+        [SerializeField] TMP_FontAsset menuFont;
         float previousSpeed;
         GameObject lastFocus;
         readonly System.Collections.Generic.List<CanvasGroup> blocked = new();
         bool IsTitle => gameObject.scene.path == MenuScene;
-        static readonly Color Ink = new Color32(15, 26, 41, 255);
-        static readonly Color Ice = new Color32(115, 229, 245, 255);
-        static readonly Color Gold = new Color32(255, 193, 110, 255);
+        static readonly Color Ink = new Color32(33, 26, 57, 255);
+        static readonly Color Plum = new Color32(43, 34, 75, 255);
+        static readonly Color Lavender = new Color32(222, 204, 255, 255);
+        static readonly Color Coral = new Color32(255, 128, 127, 255);
+        static readonly Color Mint = new Color32(98, 228, 210, 255);
+        static readonly Color Gold = new Color32(255, 202, 88, 255);
 
         void SetupMenus()
         {
-            menuFont = GetComponentInChildren<TMP_Text>(true)?.font;
+            if (menuFont == null) menuFont = GetComponentInChildren<TMP_Text>(true)?.font;
             if (menuFont == null) menuFont = TMP_Settings.defaultFontAsset;
             canvasRoot = Node("Game menus", transform, 0, 0, 0, 0);
             canvasRoot.SetParent(null, false);
@@ -133,16 +136,16 @@ namespace WelpTimeToDie.LevelFlow
             overlay = Node("Menu overlay", canvasRoot, 0, 0, 0, 0);
             overlay.anchorMin = Vector2.zero;
             overlay.anchorMax = Vector2.one;
-            Paint(overlay, new Color32(4, 10, 21, 223));
+            Paint(overlay, new Color32(19, 15, 40, 232));
             var card = Node("Menu card", overlay, 0, 0, 660, 544);
-            Paint(card, Ink);
-            Paint(Node("Accent", card, 0, 270, 660, 4), Ice);
-            Label(card, "WELP TIME TO DIE", 230, 18, Gold);
+            Paint(card, Plum);
+            Paint(Node("Accent", card, 0, 270, 660, 4), new Color32(189, 148, 255, 255));
+            Label(card, "<color=#FFCD55>WELP</color> <size=78%>TIME TO</size> <color=#FF797D>DIE</color>", 230, 23, Color.white);
             string heading = next switch {
                 Page.Pause => "Paused", Page.Controls => "Controls", Page.Credits => "Credits",
                 Page.Licenses => "Asset licenses", _ => "Quit game?"
             };
-            Label(card, heading, 177, 42, Color.white);
+            Label(card, heading, 177, 46, Gold);
             Button first;
             switch (next)
             {
@@ -158,9 +161,11 @@ namespace WelpTimeToDie.LevelFlow
                     Option(card, "Quit game", 0, -186, 400, () => Open(Page.Quit));
                     break;
                 case Page.Credits:
-                    Label(card, "PROJECT CONTRIBUTORS", 100, 17, Ice);
-                    Label(card, "TBD", 58, 21, Color.white);
-                    Label(card, "Built with Unity and TextMesh Pro", -30, 18, Ice);
+                    Label(card, "PROJECT CONTRIBUTORS", 100, 17, Mint);
+                    Label(card, "Erum Naushad", 58, 23, Lavender);
+                    Label(card, "Mustafa Hussain", 20, 23, Lavender);
+                    Label(card, "Syed Muhammad Abbas", -18, 23, Lavender);
+                    Label(card, "Built with Unity and TextMesh Pro", -87, 19, Lavender);
                     first = Option(card, "Asset licenses", 0, -160, 370, () => Open(Page.Licenses));
                     Option(card, "Back", 0, -219, 370, Back);
                     break;
@@ -169,11 +174,11 @@ namespace WelpTimeToDie.LevelFlow
                     first = Option(card, "Back to credits", 0, -219, 370, Back);
                     break;
                 case Page.Controls:
-                    Label(card, "PLAN YOUR TURN", 102, 17, Ice);
+                    Label(card, "PLAN YOUR TURN", 102, 17, Mint);
                     Label(card, "Choose a move and adjust its aim. Check the preview.", 64, 20, Color.white);
                     Label(card, "P1    A / D aim     S confirm       •       P2    J / L aim     K confirm", 14, 19, Color.white);
-                    Label(card, "In co-op, both moves resolve together. Watch for friendly fire.", -36, 19, Gold);
-                    Label(card, "Right-drag to pan. Scroll to zoom. Esc opens the pause menu.", -91, 18, Color.white);
+                    Label(card, "In co-op, both moves resolve together. Watch for friendly fire.", -36, 19, Coral);
+                    Label(card, "Right-drag to pan. Scroll to zoom. Esc opens the pause menu.", -91, 18, Lavender);
                     first = Option(card, "Back", 0, -192, 370, Back);
                     break;
                 default:
@@ -196,26 +201,17 @@ namespace WelpTimeToDie.LevelFlow
 
         void Notices(RectTransform parent)
         {
-            Label(parent, "Scroll or drag to read the full notices", 125, 17, Ice);
+            Label(parent, "ASSET SOURCES & LICENSES", 125, 17, Mint);
             var viewport = Node("Notices", parent, 0, -36, 580, 282);
-            Paint(viewport, new Color32(9, 17, 29, 255));
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
-            var content = Node("License text", viewport, 0, -8, 548, 280);
-            content.anchorMin = content.anchorMax = content.pivot = new Vector2(.5f, 1);
+            Paint(viewport, new Color32(19, 15, 40, 255));
+            var content = Node("License text", viewport, 0, 0, 548, 270);
             var text = content.gameObject.AddComponent<TextMeshProUGUI>();
             text.font = menuFont;
-            text.fontSize = 17;
+            text.fontSize = 18;
+            text.color = Lavender;
             text.richText = false;
             text.text = Resources.Load<TextAsset>("AssetNotices").text;
-            text.alignment = TextAlignmentOptions.TopLeft;
-            content.sizeDelta = new Vector2(548, text.preferredHeight + 28);
-            scroll.viewport = viewport;
-            scroll.content = content;
-            scroll.horizontal = false;
-            scroll.scrollSensitivity = 35;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.verticalNormalizedPosition = 1;
+            text.alignment = TextAlignmentOptions.Center;
         }
 
         static RectTransform Node(string name, Transform parent, float x, float y, float width, float height)
@@ -252,16 +248,28 @@ namespace WelpTimeToDie.LevelFlow
         {
             var rect = Node(name, parent, x, y, width, 46);
             bool footer = IsTitle && parent == canvasRoot;
-            var image = Paint(rect, footer ? new Color32(48, 37, 80, 255)
-                : primary ? Ice : new Color32(42, 66, 88, 255));
+            Color surface = name switch
+            {
+                _ when footer => new Color32(48, 37, 80, 255),
+                _ when primary => Mint,
+                "Restart level" => Gold,
+                "Quit game" or "Quit" => Coral,
+                _ => new Color32(77, 57, 124, 255)
+            };
+            var image = Paint(rect, Color.white);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             var colors = button.colors;
-            colors.highlightedColor = colors.selectedColor = new Color(1.35f, 1.5f, 1.65f);
-            colors.pressedColor = new Color(.7f, .8f, .9f);
+            colors.normalColor = surface;
+            colors.highlightedColor = colors.selectedColor = footer
+                ? new Color32(71, 55, 112, 255)
+                : Color.Lerp(surface, Color.white, surface.grayscale > .5f ? .36f : .16f);
+            colors.pressedColor = Color.Lerp(surface, Ink, .18f);
             button.colors = colors;
-            Color labelColor = footer ? new Color32(220, 203, 255, 255) : primary ? Ink : Color.white;
+            Color labelColor = footer ? new Color32(220, 203, 255, 255)
+                : surface.grayscale > .5f ? Ink : new Color32(245, 234, 255, 255);
             Label(rect, name, 0, 21, labelColor);
+            button.onClick.AddListener(GameSound.Click);
             button.onClick.AddListener(action);
             return button;
         }
