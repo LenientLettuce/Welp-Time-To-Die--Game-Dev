@@ -9,7 +9,7 @@ namespace WelpTimeToDie.LevelFlow
 {
     public sealed partial class SceneNavigator
     {
-        enum Page { Closed, Pause, Credits, Licenses, Controls, Quit }
+        enum Page { Closed, Pause, Audio, Credits, Licenses, Controls, Quit }
         Page page;
         RectangleArena arena;
         RectTransform canvasRoot, overlay;
@@ -41,9 +41,10 @@ namespace WelpTimeToDie.LevelFlow
             canvasRoot.gameObject.AddComponent<GraphicRaycaster>();
             if (IsTitle)
             {
-                Option(canvasRoot, "Credits", -162, -262, 148, () => Open(Page.Credits));
-                Option(canvasRoot, "Controls", 0, -262, 148, () => Open(Page.Controls));
-                Option(canvasRoot, "Quit", 162, -262, 148, () => Open(Page.Quit));
+                Option(canvasRoot, "Credits", -243, -262, 148, () => Open(Page.Credits));
+                Option(canvasRoot, "Controls", -81, -262, 148, () => Open(Page.Controls));
+                Option(canvasRoot, "Audio", 81, -262, 148, () => Open(Page.Audio));
+                Option(canvasRoot, "Quit", 243, -262, 148, () => Open(Page.Quit));
             }
             else
             {
@@ -83,6 +84,7 @@ namespace WelpTimeToDie.LevelFlow
         void ClearPage()
         {
             if (overlay == null) return;
+            if (page == Page.Audio) PlayerPrefs.Save();
             overlay.gameObject.SetActive(false);
             Destroy(overlay.gameObject);
             overlay = null;
@@ -142,11 +144,11 @@ namespace WelpTimeToDie.LevelFlow
             Paint(Node("Accent", card, 0, 270, 660, 4), new Color32(189, 148, 255, 255));
             Label(card, "<color=#FFCD55>WELP</color> <size=78%>TIME TO</size> <color=#FF797D>DIE</color>", 230, 23, Color.white);
             string heading = next switch {
-                Page.Pause => "Paused", Page.Controls => "Controls", Page.Credits => "Credits",
+                Page.Audio => "Audio", Page.Pause => "Paused", Page.Controls => "Controls", Page.Credits => "Credits",
                 Page.Licenses => "Asset licenses", _ => "Quit game?"
             };
             Label(card, heading, 177, 46, Gold);
-            Button first;
+            Selectable first;
             switch (next)
             {
                 case Page.Pause:
@@ -156,9 +158,15 @@ namespace WelpTimeToDie.LevelFlow
                         if (arena != null) arena.Restart();
                     });
                     Option(card, "Level Select", 0, -15, 400, () => Load(MenuScene));
-                    Option(card, "Controls", 0, -72, 400, () => Open(Page.Controls));
+                    Option(card, "Controls", -103, -72, 194, () => Open(Page.Controls));
+                    Option(card, "Audio", 103, -72, 194, () => Open(Page.Audio));
                     Option(card, "Credits & licenses", 0, -129, 400, () => Open(Page.Credits));
                     Option(card, "Quit game", 0, -186, 400, () => Open(Page.Quit));
+                    break;
+                case Page.Audio:
+                    first = VolumeRow(card, "Background music", 66, GameSound.Channel.Music, Mint);
+                    VolumeRow(card, "Sound effects", -62, GameSound.Channel.Effects, Gold);
+                    Option(card, "Back", 0, -192, 370, Back);
                     break;
                 case Page.Credits:
                     Label(card, "PROJECT CONTRIBUTORS", 100, 17, Mint);
@@ -197,6 +205,49 @@ namespace WelpTimeToDie.LevelFlow
 #else
             Application.Quit();
 #endif
+        }
+
+        Slider VolumeRow(RectTransform card, string title, float y, GameSound.Channel channel, Color accent)
+        {
+            var row = Node(title, card, 0, y, 500, 106);
+            var heading = Node("Heading", row, -68, 27, 364, 44);
+            Label(heading, title, 0, 23, accent);
+            var caption = heading.GetComponentInChildren<TMP_Text>();
+            caption.alignment = TextAlignmentOptions.Left;
+
+            var track = Node("Volume", row, -68, -20, 344, 44);
+            Paint(track, Color.clear);
+            Paint(Node("Track", track, 0, 0, 344, 12), Ink);
+            var fill = Node("Fill", track, 0, 0, 0, -32);
+            var bar = Paint(fill, accent);
+            var handle = Paint(Node("Handle", track, 0, 0, 18, -12), Color.white);
+            var slider = track.gameObject.AddComponent<Slider>();
+            slider.targetGraphic = handle;
+            slider.fillRect = fill;
+            slider.handleRect = handle.rectTransform;
+            slider.wholeNumbers = true;
+            slider.maxValue = 100;
+            slider.SetValueWithoutNotify(Mathf.RoundToInt(GameSound.Volume(channel) * 100));
+
+            bool muted = GameSound.Muted(channel);
+            var toggle = Option(row, "Mute", 188, -20, 124, null);
+            var toggleText = toggle.GetComponentInChildren<TMP_Text>();
+            void Refresh()
+            {
+                caption.text = $"{title}   {slider.value:0}%";
+                toggleText.text = muted ? "Unmute" : "Mute";
+                bar.color = muted ? Lavender : accent;
+            }
+            void Apply(bool mute)
+            {
+                muted = mute;
+                GameSound.SetVolume(channel, slider.value / 100f, muted);
+                Refresh();
+            }
+            toggle.onClick.AddListener(() => Apply(!muted));
+            slider.onValueChanged.AddListener(_ => Apply(false));
+            Refresh();
+            return slider;
         }
 
         void Notices(RectTransform parent)
@@ -270,7 +321,7 @@ namespace WelpTimeToDie.LevelFlow
                 : surface.grayscale > .5f ? Ink : new Color32(245, 234, 255, 255);
             Label(rect, name, 0, 21, labelColor);
             button.onClick.AddListener(GameSound.Click);
-            button.onClick.AddListener(action);
+            if (action != null) button.onClick.AddListener(action);
             return button;
         }
     }

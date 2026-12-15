@@ -2,6 +2,7 @@ using System.Collections;
 using NUnit.Framework;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 using UnityEngine;
 using WelpTimeToDie.RectanglePrototype;
 
@@ -9,6 +10,59 @@ namespace WelpTimeToDie.Tests
 {
     public sealed class PresentationTests
     {
+        [UnityTest]
+        public IEnumerator AudioControlsCarryOverFromTitleToPause()
+        {
+            const string card = "Game menus/Menu overlay/Menu card/";
+            const string music = card + "Background music/";
+            const string effects = card + "Sound effects/";
+            void Press(string path) => GameObject.Find(path).GetComponent<Button>().onClick.Invoke();
+            Slider Volume(string path) => GameObject.Find(path + "Volume").GetComponent<Slider>();
+            var m = GameSound.Channel.Music;
+            var e = GameSound.Channel.Effects;
+            float oldMusic = GameSound.Volume(m), oldEffects = GameSound.Volume(e);
+            bool muteMusic = GameSound.Muted(m), muteEffects = GameSound.Muted(e);
+            try
+            {
+                GameSound.SetVolume(m, 1, false);
+                GameSound.SetVolume(e, 1, false);
+                yield return SceneManager.LoadSceneAsync("LevelSelect");
+                yield return null;
+                Press("Game menus/Audio");
+                Volume(music).value = 43;
+                Volume(effects).value = 62;
+                Press(effects + "Mute");
+                Press(card + "Back");
+                yield return SceneManager.LoadSceneAsync("Main");
+                yield return null;
+                Press("Pause  [Esc]");
+                Press(card + "Audio");
+                Assert.AreEqual(43, Volume(music).value);
+                Assert.AreEqual(62, Volume(effects).value);
+                var sources = Object.FindFirstObjectByType<GameSound>().GetComponents<AudioSource>();
+                var loop = System.Array.Find(sources, s => s.loop);
+                var clicks = System.Array.Find(sources, s => !s.loop);
+                Assert.Greater(loop.volume, 0);
+                Assert.AreEqual(0, clicks.volume);
+                Press(effects + "Mute");
+                Assert.Greater(clicks.volume, 0);
+                Press(music + "Mute");
+                Assert.AreEqual(0, loop.volume);
+                Press(music + "Mute");
+                Assert.AreEqual(43, Volume(music).value);
+                Assert.Greater(loop.volume, 0);
+                Press(card + "Back");
+                Press(card + "Resume");
+            }
+            finally
+            {
+                GameSound.SetVolume(m, oldMusic, muteMusic);
+                GameSound.SetVolume(e, oldEffects, muteEffects);
+                PlayerPrefs.Save();
+                Time.timeScale = 1;
+            }
+        }
+
         [UnityTest]
         public IEnumerator SceneChangesReplaceTheLoop()
         {
