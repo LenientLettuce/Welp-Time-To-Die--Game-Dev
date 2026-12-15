@@ -16,6 +16,7 @@ namespace WelpTimeToDie.Levels
         [SerializeField] private string currentSeed;
 
         public TerrainSettings Settings => settings;
+        public int TrailingSurfaceWidth => terrainRenderer.TrailingSurfaceWidth;
         public TerrainFeatureSettings FeatureSettings => featureSettings;
         public TerrainFeatureController Features { get; private set; }
         public TerrainHeightMap HeightMap { get; private set; }

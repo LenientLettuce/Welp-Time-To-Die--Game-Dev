@@ -66,6 +66,15 @@ namespace WelpTimeToDie.RectanglePrototype
                 : choosing && plan == null ? "Choose an available move" : lockedOrder is { } first
                     ? $"{world.Fighters[first.FighterIndex].Name} locked in {RectangleCombat.Spec(world.Fighters[first.FighterIndex], first.Move).Name}."
                     : world.Player.IsHidden ? "Hidden" : string.Empty;
+            if (world.GateRecoveryUntil > world.Frame)
+                hud.Feedback.text = "The arena entrance restored some health.";
+            else if (world.GateNoticeUntil > world.Frame && world.GateLocked)
+                hud.Feedback.text = RectangleCombat.GateMessage;
+            else if (world.IsFinal && world.Fighters[world.BossIndex] is { Move: CombatMove.Summon } mage)
+            {
+                int remaining = RectangleCombat.Spec(mage, mage.Move).Startup - mage.Elapsed;
+                if (remaining > 0) hud.Feedback.text = $"Hit the mage to stop the summon!  {remaining}f";
+            }
             hud.AimLeft.interactable = hud.AimRight.interactable = choosing && !action.TargetsEnemies && !IsArcanePush;
             RenderBlockControls(choosing);
             float facing = RenderMovementControls(choosing);
@@ -176,6 +185,7 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.ResultTitle.color = world.Lost ? new Color32(255, 192, 117, 255) : new Color32(116, 228, 246, 255);
             hud.ResultDetails.text = world.Lost
                 ? "You fell before completing the run."
+                : world.IsFinal ? "You defeated the Boss Mage and cleared the dungeon."
                 : world.HasFinishPoint ? "You reached the exit."
                 : tutorial ? "You defeated the training golem together!"
                 : $"Both golems fell. You finished with {world.Player.Health} HP.";

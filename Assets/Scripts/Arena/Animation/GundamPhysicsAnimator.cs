@@ -79,6 +79,34 @@ namespace WelpTimeToDie.RectanglePrototype
                 Simulate(Time.deltaTime);
         }
 
+        // The turn simulation owns collision, recoil and the detached head's trajectory.
+        internal void Show(RectangleFighter fighter)
+        {
+            simulateAutomatically = false;
+            if (fallBody) fallBody.simulated = false;
+            if (fallCollider) fallCollider.enabled = false;
+            float scale = fighter.BodyHeight / activeBody.sprite.bounds.size.y;
+            transform.localScale = new Vector3(-fighter.Facing * scale, scale, 1);
+            // The painted body begins 15 pixels above the 64px document's bottom pivot.
+            transform.position = new Vector3(fighter.X + fighter.Facing * 0.105f * scale,
+                fighter.Y - 0.15f * scale, 0);
+            life = fighter.IsAlive ? Life.Alive : Life.Falling;
+            headBroken = fighter.VisorFalling;
+            UpdateRenderers();
+            var direction = new Vector2(fighter.AimX, fighter.AimY);
+            float incline = Vector2.SignedAngle(Vector2.left, transform.InverseTransformVector(direction));
+            float kick = fighter.Move == CombatMove.Pulse
+                ? Mathf.Clamp01(1 - Mathf.Abs(fighter.Elapsed - RectangleCombat.Spec(fighter, fighter.Move).Startup) / 3f) : 0;
+            head.localRotation = headBind * Quaternion.Euler(0, 0, Mathf.Clamp(incline, -40, 40) - 10 * kick);
+            float tilt = fighter.IsTurretWreck ? Mathf.Lerp(8, 28, 1 - fighter.HurtFlash / 4f)
+                : headBroken ? 22 : 5 * kick;
+            turretBase.localRotation = baseBind * Quaternion.Euler(0, 0, tilt);
+            activeBody.color = fighter.HurtFlash > 0 ? new Color(1, 0.45f, 0.3f)
+                : fighter.IsTurretWreck ? new Color(0.63f, 0.63f, 0.67f) : Color.white;
+        }
+
+        internal Sprite HeadSprite => debris.sprite;
+
         public void SetAim(Vector2 worldDirection)
         {
             if (!CanFire || worldDirection.sqrMagnitude < 0.0001f) return;

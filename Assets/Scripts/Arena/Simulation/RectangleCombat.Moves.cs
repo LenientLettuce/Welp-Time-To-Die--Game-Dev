@@ -8,6 +8,9 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         public static MoveSpec Spec(RectangleFighter fighter, CombatMove move)
         {
+            if (fighter.IsBossMage) return MageSpec(fighter, move);
+            if (fighter.IsTurret && move == CombatMove.Pulse)
+                return new MoveSpec("Pulse", 9, 15, 32, 2, push: 4, projectile: true);
             if (fighter.Goblin != GoblinRole.None) return GoblinSpec(fighter, move);
             var spec = UnadjustedSpec(fighter, move);
             if (!fighter.IsGolem && spec.Damage > 0)
@@ -110,6 +113,11 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (Finished || index < 0 || index >= Fighters.Count || move <= CombatMove.None || (int)move >= Enum.GetValues(typeof(CombatMove)).Length) return false;
             var fighter = Fighters[index];
+            if ((move is CombatMove.Grab or CombatMove.Summon) && !fighter.IsBossMage ||
+                move == CombatMove.Pulse && !fighter.IsTurret) return false;
+            if (fighter.IsBossMage)
+                return BossAwake && fighter.IsReady && fighter.Cooldowns[(int)move] == 0 &&
+                    (move != CombatMove.Summon || SummonedAt == 0) && (move != CombatMove.Stomp || fighter.IsGrounded);
             if (fighter.Goblin != GoblinRole.None)
             {
                 if (!IsGoblinMoveAvailable(fighter, move)) return false;

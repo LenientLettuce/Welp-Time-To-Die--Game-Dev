@@ -154,7 +154,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 LastEvent = target.MiniShieldHealth <= 0 ? "Mini Shield broke." : $"Mini Shield stopped {hit.Spec.Name}.";
                 return;
             }
-            if (!target.IsAlive) return;
+            if (!target.IsAlive || (target.IsBossMage && !BossAwake)) return;
             bool magical = hit.Magical || hit.FireballBlast || hit.MagicMissile;
             if (!magical && IsDodgingPhysical(target))
             {
@@ -172,7 +172,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             bool guard = !target.IsWizardPlayer && target.Move == CombatMove.Block;
             bool facingHit = hit.Spec.Projectile ? front : (attacker.X - target.X) * target.Facing >= 0;
-            bool blocking = !hit.GroundWave && !hit.FireballBlast && !hit.MagicMissile &&
+            bool blocking = !hit.GroundWave && !hit.FireballBlast && (!hit.MagicMissile || attacker.IsBossMage) &&
                 (shield ? front : guard && target.Stun == 0 && facingHit);
             float damage = hit.Spec.Damage * (blocking ? 0.25f
                 : shield && !hit.FireballBlast && !hit.MagicMissile && !hit.GroundWave ? 1.5f : 1f);
@@ -180,6 +180,8 @@ namespace WelpTimeToDie.RectanglePrototype
             if (hit.SneakAttack) damage *= 1.5f;
             float healthBefore = target.Health;
             target.Health = Math.Max(0, target.Health - damage); target.HurtFlash = 4;
+            if (target.IsTurret) HitTurret(target, hit);
+            if (target.Goblin != GoblinRole.None && IsFinal) GoblinsAlert = true;
             RecordContact(hit, blocking ? CueKind.Block : CueKind.Hit, magical);
             if (target.IsPlayer && target.Health < healthBefore)
             {
@@ -209,6 +211,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 float weight = attacker.IsPlayer ? KnockbackWeight(target) : 1f;
                 if (hit.Spec.Push > 0) SetForwardSpeed(target, hit.Direction, hit.Spec.Push / weight);
                 if (hit.Spec.Launch > 0) target.VelocityY = Math.Max(target.VelocityY, hit.Spec.Launch / weight);
+            }
+            if (attacker.IsBossMage && attacker.Move == CombatMove.Grab && hit.DirectPhysical && target.IsAlive)
+            {
+                target.HeldBy = hit.Attacker;
+                target.ThrowAt = Frame + 7;
+                target.Stun = 7;
+                target.VelocityX = target.VelocityY = 0;
             }
             if (hit.GroundWave)
             {
@@ -255,7 +264,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     var foot = new Vector2(fighter.X + fighter.Facing * fighter.HalfWidth, fighter.Y + 0.08f);
                     combatCues.Add(new CombatCue(foot, Vector2.right * fighter.Facing, Frame, CueKind.Dust));
                 }
-                if (!spec.Projectile && spec.Damage > 0 && fighter.Elapsed == spec.Startup + spec.Active - 1 &&
+                if (move != CombatMove.Stomp && !spec.Projectile && spec.Damage > 0 && fighter.Elapsed == spec.Startup + spec.Active - 1 &&
                     fighter.HitTargets == 0 && fighter.ShieldHitTargets == 0)
                 {
                     Rect strike = MeleeBounds(fighter, spec);

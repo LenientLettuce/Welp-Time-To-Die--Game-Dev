@@ -16,6 +16,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private ProceduralTerrainMap terrain;
         private MapCameraController mapCamera;
         private bool practice;
+        private float? bossSpawnX;
 
         private readonly ArenaAnalytics analytics = new ArenaAnalytics();
         private readonly ArenaActionSelection action = new ArenaActionSelection();
@@ -59,11 +60,14 @@ namespace WelpTimeToDie.RectanglePrototype
 
         internal void BindLevel(ProceduralTerrainMap map, MapCameraController camera, bool isPractice,
             Transform spawn, SpriteRenderer enemyBody, GolemPhysicsAnimator enemyGolem, GameObject shieldGoblin,
-            GameObject spearGoblin, GameObject axeGoblin)
+            GameObject spearGoblin, GameObject axeGoblin, BossMagePhysicsAnimator mage,
+            GundamPhysicsAnimator turret, GameObject summonedGolem)
         {
             terrain = map;
             mapCamera = camera;
             practice = isPractice;
+            bossSpawnX = mage != null ? mage.transform.position.x : (float?)null;
+            stage.BindDungeon(mage, turret, summonedGolem);
             tutorial = camera.gameObject.scene.name == "Tutorial";
             partnerGuidePending = tutorial && TwoPlayers;
             playerClass = FirstClass;
@@ -249,7 +253,8 @@ namespace WelpTimeToDie.RectanglePrototype
         private RectangleCombat CreateStartingWorld(bool restoreTerrain)
         {
             FighterClass character = playerClass ?? FighterClass.Barbarian;
-            var world = practice ? RectangleCombat.CreatePractice(character) : RectangleCombat.CreateGolemPair(character);
+            var world = bossSpawnX.HasValue ? RectangleCombat.CreateDungeon(character)
+                : practice ? RectangleCombat.CreatePractice(character) : RectangleCombat.CreateGolemPair(character);
             float? spawnHeight = null;
             if (terrain != null && terrain.HeightMap != null)
             {
@@ -269,10 +274,11 @@ namespace WelpTimeToDie.RectanglePrototype
                 world.Player.TerrainGrounded = !world.Terrain.Fits(spawn.x, spawn.y - 0.035f, world.Player);
                 if (stage.HasAuthoredSpawn) spawnHeight = spawn.y;
                 if (tutorial) world.Fighters.RemoveAt(2);
-                if (!practice) world.PositionGolemPair(spawnHeight);
+                if (bossSpawnX.HasValue) world.PopulateDungeon(terrain.TrailingSurfaceWidth, bossSpawnX.Value);
+                else if (!practice) world.PositionGolemPair(spawnHeight);
             }
-            else if (!practice) stage.SetStartingPositions(world);
-            if (!practice && !tutorial) world.SetUpMapEncounter();
+            else if (!practice && !bossSpawnX.HasValue) stage.SetStartingPositions(world);
+            if (!practice && !tutorial && !bossSpawnX.HasValue) world.SetUpMapEncounter();
             if (restoreTerrain && TwoPlayers) world.AddPartner(SecondClass, spawnHeight);
             return world;
         }

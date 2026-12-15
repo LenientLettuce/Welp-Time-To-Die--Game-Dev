@@ -429,12 +429,15 @@ MonoBehaviour:
   m_EditorClassIdentifier: WelpTimeToDie.RectanglePrototype::WelpTimeToDie.RectanglePrototype.ArenaLevel
   mapCamera: {fileID: 491362263}
   playerSpawn: {fileID: 988811202}
-  practice: 1
+  practice: 0
+  bossMage: {fileID: 516544438}
+  turretPrefab: {fileID: 819182657256066535, guid: 7a74ca2d8e825164fb4a3e2fd5efe6b1, type: 3}
+  summonedGolemPrefab: {fileID: -8653719598885068355, guid: 51520824ed5a7434caa7d7d9121598e9, type: 3}
   enemyBody: {fileID: 0}
   enemyGolem: {fileID: 0}
-  shieldGoblin: {fileID: 0}
-  spearGoblin: {fileID: 0}
-  axeGoblin: {fileID: 0}
+  shieldGoblin: {fileID: -8653719598885068355, guid: c4bccea1149d5b34391216072ee03348, type: 3}
+  spearGoblin: {fileID: -8653719598885068355, guid: 3f7fde3b96e6d4440816b0a034a78ead, type: 3}
+  axeGoblin: {fileID: -8653719598885068355, guid: c77327cbb22b68f44ad1e6b4a0ca19b5, type: 3}
 --- !u!114 &166107725
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1362,6 +1365,17 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+--- !u!114 &516544438 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 8751043452393051537, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
+  m_PrefabInstance: {fileID: 516544437}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8342a11b40e80204684cd7d36ba69101, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: WelpTimeToDie.RectanglePrototype::WelpTimeToDie.RectanglePrototype.BossMagePhysicsAnimator
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

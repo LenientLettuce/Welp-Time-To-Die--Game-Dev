@@ -70,7 +70,7 @@ namespace WelpTimeToDie.RectanglePrototype
             fighter.Move == CombatMove.Dodge && fighter.Stun == 0 && fighter.Elapsed >= 1 && fighter.Elapsed <= 6;
 
         private static float KnockbackWeight(RectangleFighter target) =>
-            target.IsGolem ? 1.75f : target.Goblin == GoblinRole.Shield ? 0.8f :
+            target.IsBossMage ? 3f : target.IsGolem ? 1.75f : target.Goblin == GoblinRole.Shield ? 0.8f :
             target.Goblin != GoblinRole.None ? 0.6f : 1f;
 
         private void CastTaunt(int index)
@@ -129,6 +129,8 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public bool CanTargetSpell(int caster, int target)
         {
+            if (target == BossIndex && IsFinal && !BossAwake) return false;
+            if (target >= 0 && target < Fighters.Count && Fighters[target].Concealed) return false;
             if (caster < 0 || caster >= Fighters.Count || target < 0 || target >= Fighters.Count ||
                 !Opponents(caster, target) || !Fighters[caster].IsAlive || !Fighters[target].IsAlive || Fighters[target].IsHidden) return false;
             var start = CorePosition(Fighters[caster]);
@@ -200,11 +202,12 @@ namespace WelpTimeToDie.RectanglePrototype
                 var direction = (CorePosition(Fighters[target]) - start).normalized;
                 float angle = (i - (caster.SpellTargets.Length - 1) * 0.5f) * 25f;
                 direction = Quaternion.Euler(0, 0, angle) * direction;
-                int damage = 1 + (int)(NextCombatRoll() % 2);
+                int damage = caster.IsBossMage ? 3 : 1 + (int)(NextCombatRoll() % 2);
                 Projectiles.Add(new RectangleProjectile
                 {
                     Owner = index, MissileTarget = target, X = start.x, Y = start.y,
                     VelocityX = direction.x * 22, VelocityY = direction.y * 22,
+                    ExpiresAt = caster.IsBossMage ? Frame + 28 : 0,
                     Spec = new MoveSpec("Magic Missiles", 0, 0, damage: damage, projectile: true)
                 });
             }
@@ -275,6 +278,10 @@ namespace WelpTimeToDie.RectanglePrototype
             Vector2 end = start + delta;
             end = Terrain != null ? Terrain.ClipBlink(start, end, fighter)
                 : ClipToBounds(start, end, LeftLimit(fighter), Ground, RightLimit(fighter), Height - fighter.BodyHeight);
+            // A diagonal blink can end behind the stone jamb. Stop at the crossing
+            // while there is still a clear path back into the original passage.
+            if (GateLocked && end.x + fighter.HalfWidth >= GateX && end.x > start.x)
+                end = Vector2.Lerp(start, end, (GateX - fighter.HalfWidth - start.x + 0.001f) / (end.x - start.x));
             var approach = (end - start).normalized;
             float travel = Vector2.Distance(start, end);
             while (travel > 0 && Fighters.Exists(other => other != fighter && other.IsAlive &&
@@ -289,6 +296,7 @@ namespace WelpTimeToDie.RectanglePrototype
             fighter.Y = end.y;
             fighter.VelocityX = fighter.VelocityY = 0;
             fighter.TerrainGrounded = Terrain == null ? null : !Terrain.Fits(end.x, end.y - 0.035f, fighter);
+            if (GateLocked) RepelAtGate(fighter);
             fighter.BlinkFrame = Frame;
             fighter.BlinkOrigin = start;
         }
@@ -313,9 +321,11 @@ namespace WelpTimeToDie.RectanglePrototype
             else
             {
                 var target = Fighters[shot.MissileTarget];
-                if (!target.IsAlive || target.IsHidden || !Opponents(shot.Owner, shot.MissileTarget)) return true;
+                if (!target.IsAlive || target.IsHidden || !Opponents(shot.Owner, shot.MissileTarget) ||
+                    (shot.ExpiresAt > 0 && Frame >= shot.ExpiresAt)) return true;
                 var desired = (CorePosition(target) - start).normalized * 22;
-                velocity = Vector2.Lerp(velocity, desired, Mathf.Min(1, 18 * dt)).normalized * 22;
+                float tracking = shot.ExpiresAt > 0 ? 5 : 18;
+                velocity = Vector2.Lerp(velocity, desired, Mathf.Min(1, tracking * dt)).normalized * 22;
             }
 
             var delta = velocity * dt;
@@ -350,12 +360,14 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             else
             {
+                int direct = -1;
                 bool hitShield = shield >= 0;
                 for (int i = 0; i < Fighters.Count; i++)
                 {
                     if (i == shot.Owner || !Fighters[i].IsAlive ||
                         !SpellIntersects(start, delta, Fighters[i], limit, out float entry)) continue;
                     limit = entry;
+                    direct = i;
                     hitShield = false;
                     collided = true;
                 }
@@ -367,7 +379,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
                 if (collided)
                 {
-                    ExplodeFireball(shot, start + delta * limit, hits);
+                    ExplodeFireball(shot, start + delta * limit, hits, direct);
                     return true;
                 }
             }
@@ -396,9 +408,12 @@ namespace WelpTimeToDie.RectanglePrototype
             return limit < 1 ? start + delta * Mathf.Max(0, limit) : end;
         }
 
-        private void ExplodeFireball(RectangleProjectile shot, Vector2 center, List<Hit> hits)
+        private void ExplodeFireball(RectangleProjectile shot, Vector2 center, List<Hit> hits, int direct = -1)
         {
             spellBursts.Add((center, Frame, true, shot.Owner));
+            var caster = Fighters[shot.Owner];
+            float radius = caster.IsTurret ? VisorBlastRadius : FireballRadius;
+            Vector2 blastOrigin = caster.IsTurret ? center + Vector2.up * 0.04f : center;
             for (int i = 0; i < Fighters.Count; i++)
             {
                 var target = Fighters[i];
@@ -406,20 +421,26 @@ namespace WelpTimeToDie.RectanglePrototype
                 {
                     var bounds = target.MiniShieldBounds;
                     Vector2 nearest = new Vector2(Clamp(center.x, bounds.xMin, bounds.xMax), Clamp(center.y, bounds.yMin, bounds.yMax));
-                    if ((nearest - center).sqrMagnitude <= FireballRadius * FireballRadius)
+                    if ((nearest - center).sqrMagnitude <= radius * radius &&
+                        (!caster.IsTurret || Terrain.ClipBeam(blastOrigin, bounds.center) == bounds.center))
                         hits.Add(new Hit { Attacker = shot.Owner, Target = i, Spec = shot.Spec, MiniShield = true });
                 }
-                if (!target.IsAlive) continue;
+                if (!target.IsAlive || (caster.IsBossMage && !Opponents(shot.Owner, i))) continue;
                 var closest = new Vector2(Clamp(center.x, target.X - target.HalfWidth, target.X + target.HalfWidth),
                     Clamp(center.y, target.Y, target.Y + target.BodyHeight));
-                if ((closest - center).sqrMagnitude > FireballRadius * FireballRadius ||
-                    ShieldAt(center, CorePosition(target), out _) >= 0) continue;
+                Vector2 targetCenter = CorePosition(target);
+                if ((closest - center).sqrMagnitude > radius * radius ||
+                    (caster.IsTurret && Terrain.ClipBeam(blastOrigin, targetCenter) != targetCenter) ||
+                    ShieldAt(blastOrigin, targetCenter, out _) >= 0) continue;
                 var spec = shot.Spec;
-                float falloff = Mathf.Clamp01((closest - center).magnitude / FireballRadius);
-                spec.Push = Mathf.Lerp(26, 15, falloff);
-                spec.Launch = Mathf.Lerp(10, 5, falloff);
+                float falloff = Mathf.Clamp01((closest - center).magnitude / radius);
+                // Enemy blasts should leave the player room to recover on the cave ledges.
+                bool enemyBlast = caster.IsBossMage || caster.IsTurret;
+                spec.Push = enemyBlast ? Mathf.Lerp(9, 4, falloff) : Mathf.Lerp(26, 15, falloff);
+                spec.Launch = enemyBlast ? 4 : Mathf.Lerp(10, 5, falloff);
                 hits.Add(new Hit { Attacker = shot.Owner, Target = i, Spec = spec,
-                    Direction = target.X < center.x ? -1 : 1, FireballBlast = true });
+                    Direction = target.X < center.x ? -1 : 1, FireballBlast = true,
+                    Contact = i == direct ? center : (Vector2?)null });
             }
             LastEvent = "Fireball exploded.";
         }

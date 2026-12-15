@@ -17,6 +17,9 @@ namespace WelpTimeToDie.RectanglePrototype
         [SerializeField] private GameObject shieldGoblin;
         [SerializeField] private GameObject spearGoblin;
         [SerializeField] private GameObject axeGoblin;
+        [SerializeField] private BossMagePhysicsAnimator bossMage;
+        [SerializeField] private GundamPhysicsAnimator turretPrefab;
+        [SerializeField] private GameObject summonedGolemPrefab;
 
         private static RectangleArena sharedPlayer;
         private static ArenaLevel activeLevel;
@@ -67,7 +70,8 @@ namespace WelpTimeToDie.RectanglePrototype
             }
 
             player.BindLevel(GetComponent<ProceduralTerrainMap>(), mapCamera, practice,
-                playerSpawn, enemyBody, enemyGolem, shieldGoblin, spearGoblin, axeGoblin);
+                playerSpawn, enemyBody, enemyGolem, shieldGoblin, spearGoblin, axeGoblin,
+                bossMage, turretPrefab, summonedGolemPrefab);
             player.gameObject.SetActive(true);
         }
 

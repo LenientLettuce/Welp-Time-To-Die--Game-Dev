@@ -207,6 +207,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 ActiveIndex = ActiveIndex, PartnerIndex = PartnerIndex,
                 Frame = Frame, LastEvent = LastEvent, HazardsEnabled = HazardsEnabled,
                 IsPractice = IsPractice,
+                BossIndex = BossIndex, GateX = GateX, GateNoticeUntil = GateNoticeUntil, GateRecoveryUntil = GateRecoveryUntil,
+                BossAwake = BossAwake, SummonedAt = SummonedAt, GoblinsAlert = GoblinsAlert,
                 TacticalEnemies = TacticalEnemies, Terrain = Terrain?.Copy(), LastPlayerBlockFrame = LastPlayerBlockFrame,
                 playerHitsThisFrame = playerHitsThisFrame, RockSpikeRaisedThisFrame = RockSpikeRaisedThisFrame,
                 HasFinishPoint = HasFinishPoint, goblinTunnel = goblinTunnel, shieldFollowTarget = shieldFollowTarget,
@@ -247,10 +249,12 @@ namespace WelpTimeToDie.RectanglePrototype
                     CastArcanePush(i);
             }
             AdvanceMotionAndProjectiles(stunnedThisFrame, hits);
+            if (IsFinal) AdvanceDungeon(hits);
             UpdateHiddenFighters();
             CollectAttackHits(stunnedThisFrame, hits);
             RecordMoveCues(stunnedThisFrame);
             foreach (var hit in hits) ApplyHit(hit);
+            if (IsFinal) ResolveSummon();
 
             bool actionBoundary = FinishFighterFrame(out bool playerCompletedMove);
             bool spawned = TrySpawnGoblins();
@@ -294,11 +298,14 @@ namespace WelpTimeToDie.RectanglePrototype
                 foreach (var fighter in Fighters)
                 {
                     if (fighter.IsAlive) AdvanceMotion(fighter, stunnedThisFrame.Contains(fighter));
-                    else if (fighter.Goblin != GoblinRole.None &&
+                    else if ((fighter.Goblin != GoblinRole.None || fighter.IsTurretWreck) &&
                         (fighter.VelocityX != 0 || fighter.VelocityY != 0 || !fighter.IsGrounded))
                         AdvanceMotion(fighter, stunned: true);
                 }
                 SeparateBodies(previousX);
+                if (GateLocked)
+                    foreach (var fighter in Fighters)
+                        if (fighter.IsPlayer && fighter.IsAlive) RepelAtGate(fighter);
                 for (int i = 1; i < Fighters.Count; i++)
                 {
                     var fighter = Fighters[i];
@@ -330,13 +337,22 @@ namespace WelpTimeToDie.RectanglePrototype
                     if (IsBlink(attacker)) Teleport(attacker);
                     if (attacker.Move == CombatMove.Taunt) CastTaunt(i);
                 }
-                if (attacker.Move == CombatMove.Stomp) CollectStompHits(i, spec, hits);
+                if (attacker.Move == CombatMove.Stomp)
+                {
+                    CollectStompHits(i, spec, hits);
+                    continue;
+                }
                 if (spec.Damage == 0 || (attacker.Elapsed < spec.Startup || attacker.Elapsed >= spec.Startup + spec.Active)) continue;
                 if (IsGolemRangedMove(attacker.Move))
                     StepGolemRangedAttack(i, spec, hits);
                 else if (spec.Projectile)
                 {
-                    if (attacker.IsWizardPlayer && attacker.Move == CombatMove.Special)
+                    if (attacker.IsTurret)
+                    {
+                        FirePulse(i, spec);
+                        continue;
+                    }
+                    if ((attacker.IsWizardPlayer || attacker.IsBossMage) && attacker.Move == CombatMove.Special)
                     {
                         CastFireball(i, spec);
                         continue;

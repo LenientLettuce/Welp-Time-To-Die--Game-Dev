@@ -80,6 +80,12 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void AdvanceMotion(RectangleFighter fighter, bool stunned)
         {
+            if (fighter.IsTurret && fighter.IsAlive)
+            {
+                Hover(fighter);
+                return;
+            }
+            if (fighter.HeldBy >= 0) return;
             bool grounded = fighter.IsGrounded;
             var spec = Spec(fighter, fighter.Move);
             bool advancingAttack = fighter.IsGolem && fighter.Move != CombatMove.DashKick &&
@@ -132,6 +138,8 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 MoveOnTerrain(fighter, x - fighter.X, y - fighter.Y, stepping || dashing);
                 if (shieldGrounded) fighter.TerrainGrounded = true;
+                if (fighter.IsTurretWreck && !grounded && fighter.IsGrounded)
+                    combatCues.Add(new CombatCue(new Vector2(fighter.X, fighter.Y), Vector2.up, Frame, CueKind.Dust));
                 return;
             }
 
@@ -190,6 +198,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     for (int b = a + 1; b < Fighters.Count; b++)
                     {
                         var first = Fighters[a]; var second = Fighters[b];
+                        if (first.IsTurret || second.IsTurret) continue;
                         if ((first.IsPlayer && second.IsPlayer) || !first.IsAlive || !second.IsAlive || !OverlapHeight(first, second)) continue;
                         if ((first.Move == CombatMove.Dodge && first.Stun == 0) ||
                             (second.Move == CombatMove.Dodge && second.Stun == 0)) continue;

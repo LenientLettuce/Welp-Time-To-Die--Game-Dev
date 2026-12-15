@@ -11,7 +11,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private const int GoblinThrowGraceFrames = 18;
         private const int WeaponReturnFrames = FramesPerSecond * 3 / 2;
         private const float ThrowRange = 12;
-        private int ShieldIndex => PartnerIndex < 0 ? 3 : 4;
+        private int ShieldIndex => IsFinal ? 4 : PartnerIndex < 0 ? 3 : 4;
         private int goblinTunnel = -1;
         private float shieldFollowTarget;
         private Queue<(int DueFrame, float X)> shieldFollowTargets;
@@ -83,9 +83,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (explorer == null) return false;
 
             int towardPlayer = explorer.X < Terrain.TunnelMidpoint(goblinTunnel) ? -1 : 1;
-            var shield = NewGoblin(GoblinRole.Shield, "Shield goblin", 8, towardPlayer);
-            var spear = NewGoblin(GoblinRole.Spear, "Spear goblin", 6, towardPlayer);
-            var axe = NewGoblin(GoblinRole.Axe, "Axe goblin", 6, towardPlayer);
+            var (shield, spear, axe) = GoblinTrio(towardPlayer);
             if (!Terrain.TryPlaceGoblinTrio(goblinTunnel, towardPlayer, shield, spear, axe)) return false;
 
             Fighters.Add(shield);
@@ -96,6 +94,11 @@ namespace WelpTimeToDie.RectanglePrototype
             return true;
         }
 
+        private static (RectangleFighter, RectangleFighter, RectangleFighter) GoblinTrio(int facing) =>
+            (NewGoblin(GoblinRole.Shield, "Shield goblin", 8, facing),
+             NewGoblin(GoblinRole.Spear, "Spear goblin", 6, facing),
+             NewGoblin(GoblinRole.Axe, "Axe goblin", 6, facing));
+
         private static RectangleFighter NewGoblin(GoblinRole role, string name, int hp, int facing)
             => new RectangleFighter
             {
@@ -105,7 +108,8 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void RecordShieldFollow()
         {
-            if (Fighters.Count != ShieldIndex + 3 || !Fighters[ShieldIndex].IsAlive || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
+            if (IsFinal && !GoblinsAlert) return;
+            if (Fighters.Count < ShieldIndex + 3 || !Fighters[ShieldIndex].IsAlive || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
             shieldFollowTargets ??= new Queue<(int DueFrame, float X)>();
             int target = EnemyTarget(ShieldIndex);
             if (target >= 0) shieldFollowTargets.Enqueue((Frame + ShieldDelayFrames, Fighters[target].X));
@@ -120,7 +124,13 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void PlanGoblins()
         {
-            if (Fighters.Count != ShieldIndex + 3 || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
+            if (Fighters.Count < ShieldIndex + 3 || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
+            if (IsFinal && !GoblinsAlert)
+            {
+                for (int i = ShieldIndex; i < ShieldIndex + 3; i++)
+                    if (Fighters[i].IsAlive && VisibleTarget(i, ThrowRange) >= 0) GoblinsAlert = true;
+                if (!GoblinsAlert) return;
+            }
             UpdateShieldFollow();
             var shield = Fighters[ShieldIndex];
             int shieldTarget = EnemyTarget(ShieldIndex);

@@ -35,16 +35,19 @@ namespace WelpTimeToDie.RectanglePrototype
         public void PlanEnemies()
         {
             if (Finished) return;
-            bool golemPair = Fighters.Count >= 3 && Fighters[1].IsGolem && Fighters[2].IsGolem &&
-                Fighters[1].IsAlive && Fighters[2].IsAlive && !Fighters[1].Charmed && !Fighters[2].Charmed;
-            golemPair = golemPair && EnemyTarget(1) >= 0 && EnemyTarget(1) == EnemyTarget(2);
-            if (golemPair) PlanGolemPair(Fighters[EnemyTarget(1)]);
+            int first = IsFinal ? Fighters.Count - 2 : 1;
+            bool golemPair = Fighters.Count >= 3 && Fighters[first].IsGolem && Fighters[first + 1].IsGolem &&
+                Fighters[first].IsAlive && Fighters[first + 1].IsAlive && !Fighters[first].Charmed && !Fighters[first + 1].Charmed;
+            golemPair = golemPair && EnemyTarget(first) >= 0 && EnemyTarget(first) == EnemyTarget(first + 1);
+            if (golemPair) PlanGolemPair(first, Fighters[EnemyTarget(first)]);
             for (int i = 1; i < Fighters.Count; i++)
             {
                 var enemy = Fighters[i];
                 if (enemy.IsPlayer || !enemy.IsReady) continue;
+                if (enemy.IsTurret) { PlanTurret(i); continue; }
                 if (enemy.Charmed) { PlanCharmedFighter(i); continue; }
-                if (enemy.Goblin != GoblinRole.None || (golemPair && i <= 2)) continue;
+                if (enemy.IsBossMage) { PlanMage(i); continue; }
+                if (enemy.Goblin != GoblinRole.None || (golemPair && enemy.IsGolem)) continue;
                 int target = EnemyTarget(i);
                 if (target < 0) continue;
                 var player = Fighters[target];
@@ -71,11 +74,11 @@ namespace WelpTimeToDie.RectanglePrototype
             PlanGoblins();
         }
 
-        private void PlanGolemPair(RectangleFighter player)
+        private void PlanGolemPair(int first, RectangleFighter player)
         {
             // Let the farther golem cover the approach while the closer one keeps the player busy.
-            int near = Math.Abs(player.X - Fighters[1].X) <= Math.Abs(player.X - Fighters[2].X) ? 1 : 2;
-            int far = 3 - near;
+            int near = Math.Abs(player.X - Fighters[first].X) <= Math.Abs(player.X - Fighters[first + 1].X) ? first : first + 1;
+            int far = near == first ? first + 1 : first;
             var partner = Fighters[near];
             if (!IsGolemRangedMove(partner.Move) && !IsGolemRangedMove(Fighters[far].Move) &&
                 partner.Stun == 0 && Math.Abs(player.X - partner.X) <= 6f)

@@ -9,7 +9,7 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         None, Move, Dash, Jump, Punch, Heavy, Block, Special, Wait, Uppercut, Kick, DashKick, Sweep,
         Backstep, RaiseRock, CoreLaser, ShieldBash, SpearThrust, AxeSwing, ThrowWeapon, UnarmedPunch,
-        MagicHit, Charm, FlyUp, Hide, Dodge, MiniShield, Stomp, Taunt
+        MagicHit, Charm, FlyUp, Hide, Dodge, MiniShield, Stomp, Taunt, Grab, Summon, Pulse
     }
     public enum GoblinRole { None, Shield, Spear, Axe }
     public sealed class RectangleFighter
@@ -17,7 +17,16 @@ namespace WelpTimeToDie.RectanglePrototype
         public string Name;
         public FighterClass Class;
         public bool IsPlayer, Armored;
-        public bool IsGolem;
+        public bool IsGolem, IsBossMage, IsTurret;
+        internal float HoverFloor;
+        internal int DetachedAt, ExplodedAt;
+        internal Vector2 VisorPosition;
+        internal float VisorSpeed;
+        internal bool VisorFalling => DetachedAt > 0 && ExplodedAt == 0;
+        internal bool Concealed => IsTurret && FirstSawPlayerAt < 0;
+        internal bool IsTurretWreck => IsTurret && !IsAlive && !Concealed && DetachedAt == 0;
+        internal int HeldBy = -1;
+        internal int ThrowAt;
         public bool IsWizardPlayer => IsPlayer && Class == FighterClass.Wizard;
         public bool IsRoguePlayer => IsPlayer && Class == FighterClass.Rogue;
         public bool IsHidden { get; internal set; }
@@ -51,8 +60,8 @@ namespace WelpTimeToDie.RectanglePrototype
         public const float GolemSizeMultiplier = 1.5f;
         public const float BaseHalfWidth = 0.45f, BaseHeight = 1.8f;
         public float SizeMultiplier => IsGolem ? GolemSizeMultiplier : 1f;
-        public float HalfWidth => BaseHalfWidth * SizeMultiplier;
-        public float BodyHeight => BaseHeight * SizeMultiplier;
+        public float HalfWidth => IsBossMage ? 1.45f : IsTurret ? 0.78f : BaseHalfWidth * SizeMultiplier;
+        public float BodyHeight => IsBossMage ? 5.8f : IsTurret ? 1.4f : BaseHeight * SizeMultiplier;
         public float X, Y, VelocityX, VelocityY;
         internal Vector2 FrameOrigin;
         internal bool GroundedAtFrameStart;

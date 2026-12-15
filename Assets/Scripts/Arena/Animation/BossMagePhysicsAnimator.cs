@@ -43,6 +43,24 @@ namespace WelpTimeToDie.RectanglePrototype
             transform.position = new Vector3(feet.x, feet.y + feetOffset * Mathf.Abs(transform.lossyScale.y), transform.position.z);
         }
 
+        private float strike, slam, clutch;
+        internal void Show(RectangleFighter fighter)
+        {
+            PlaceAtFeet(new Vector2(fighter.X, fighter.Y), fighter.Facing);
+            SetMotion(Mathf.Abs(fighter.VelocityX) / 7f);
+            var move = fighter.Move;
+            var spec = RectangleCombat.Spec(fighter, move);
+            SetCasting((move is CombatMove.Summon or CombatMove.Special or CombatMove.MagicHit)
+                && fighter.Elapsed <= spec.Startup);
+            float extension = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(spec.Startup - 4, spec.Startup, fighter.Elapsed))
+                * Mathf.InverseLerp(spec.Duration, spec.Startup + 2, fighter.Elapsed);
+            strike = move == CombatMove.Punch ? extension : 0;
+            clutch = move == CombatMove.Grab ? extension : 0;
+            slam = move == CombatMove.Stomp ? extension : 0;
+            if (!fighter.IsAlive) PlayDeath();
+            else if (fighter.HurtFlash == 4) PlayHit(fighter.VelocityX);
+        }
+
         public void SetMotion(float amount) => motionTarget = Mathf.Clamp01(amount);
         public void SetCasting(bool active) => casting = active;
 
@@ -58,6 +76,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             elapsed = gait = motion = motionTarget = cast = collapse = hit = 0f;
             casting = dead = false;
+            strike = slam = clutch = 0;
             if (!bound) return;
 
             lowerSpine.Bone.localPosition = spinePosition;
@@ -106,9 +125,9 @@ namespace WelpTimeToDie.RectanglePrototype
             float standing = 1f - down;
             float breath = Mathf.Sin(elapsed * 2.5f) * standing;
             float step = Mathf.Cos(gait * 2f) * motion * standing;
-            lowerSpine.Bone.localPosition = spinePosition + Vector3.up * (0.007f * breath + 0.008f * step - 0.05f * down);
+            lowerSpine.Bone.localPosition = spinePosition + Vector3.up * (0.007f * breath + 0.008f * step - 0.05f * down - 0.12f * slam);
             lowerSpine.Set(1.8f * breath + 3.5f * hit - 14f * down);
-            upperSpine.Set(-2f * breath + 7f * cast + 8f * hit + 10f * down);
+            upperSpine.Set(-2f * breath + 7f * cast + 12f * strike + 16f * slam + 8f * hit + 10f * down);
 
             for (int side = 0; side < 2; side++)
             {
@@ -122,8 +141,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 {
                     int arm = side * ArmsPerSide + i;
                     float sway = Mathf.Sin(elapsed * 3.1f - i * 0.65f + side * 0.9f) * standing;
-                    arms[arm].Set(3f * sway + (10f + 9f * i + 3f * sign) * cast + 5f * hit - (18f + 5f * i) * down);
-                    forearms[arm].Set(-5f * sway - (6f + 5f * i) * cast + 7f * hit + 14f * down);
+                    float thrust = (i == 1 ? 32 : 8) * strike + 22 * clutch - 34 * slam;
+                    arms[arm].Set(thrust + 3f * sway + (10f + 9f * i + 3f * sign) * cast + 5f * hit - (18f + 5f * i) * down);
+                    forearms[arm].Set(-thrust * 0.65f + 24 * clutch - 5f * sway - (6f + 5f * i) * cast + 7f * hit + 14f * down);
                 }
 
                 for (int i = 0; i < LegsPerSide; i++)

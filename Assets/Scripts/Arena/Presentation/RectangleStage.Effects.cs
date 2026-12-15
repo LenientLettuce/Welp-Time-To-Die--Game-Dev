@@ -13,12 +13,20 @@ namespace WelpTimeToDie.RectanglePrototype
         private void DrawAttackEffects(RectangleCombat world, float blend = 0)
         {
             used = attackOverlayStart;
+            if (world.IsFinal) DrawDungeonEffects(world, blend);
             var amber = new Color(1f, 0.63f, 0.28f);
             Color magic = PlayerPhysicsAnimator.WizardTint;
             foreach (var shot in world.Projectiles)
             {
                 var direction = new Vector2(shot.VelocityX, shot.VelocityY).normalized;
-                if (shot.IsFireball || shot.IsFireBolt)
+                if (shot.IsPulse)
+                {
+                    var point = new Vector2(shot.X, shot.Y);
+                    Streak(point - direction * 0.9f, point, 0.08f, Blue, 0.85f);
+                    Particle(point, 0.32f, Blue, 1, 2, Angle(direction));
+                    Particle(point, 0.15f, Color.white, 1);
+                }
+                else if (shot.IsFireball || shot.IsFireBolt)
                 {
                     float scale = shot.IsFireBolt ? 0.64f : 1f;
                     var point = new Vector2(shot.X, shot.Y);
@@ -44,8 +52,9 @@ namespace WelpTimeToDie.RectanglePrototype
             foreach (var burst in world.SpellBursts)
             {
                 float phase = (world.Frame - burst.Frame + 1f) / RectangleCombat.SpellBurstFrames;
-                float radius = (burst.IsFireball ? RectangleCombat.FireballRadius : RectangleCombat.ArcanePushRadius) *
-                    Mathf.Lerp(0.18f, 1, Mathf.Sqrt(phase));
+                float fullRadius = !burst.IsFireball ? RectangleCombat.ArcanePushRadius
+                    : world.Fighters[burst.Owner].IsTurret ? RectangleCombat.VisorBlastRadius : RectangleCombat.FireballRadius;
+                float radius = fullRadius * Mathf.Lerp(0.18f, 1, Mathf.Sqrt(phase));
                 var tint = burst.IsFireball ? new Color(1f, 0.48f, 0.15f) : magic;
                 DrawSpellRing(burst.Center, radius, burst.IsFireball ? 0.90f : 0.48f,
                     Mathf.Lerp(0.25f, 0.04f, phase), new Color(tint.r, tint.g, tint.b, 1 - phase));

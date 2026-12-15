@@ -226,6 +226,24 @@ namespace WelpTimeToDie.Tests
         [UnityTest]
         public IEnumerator SwitchingDuringPreviewAndPlaybackClearsSceneReferences()
         {
+            // SDK initialization is asynchronous, so these diagnostics may arrive in any frame.
+            void ExpectAnalytics(string message, string trace, LogType type)
+            {
+                if (type == LogType.Log && (message == "Consent has been provided. The SDK is now collecting data!" ||
+                    message.StartsWith("Recording event arena_run_started at ") ||
+                    message.StartsWith("Recording event arena_run_ended at ") ||
+                    message.StartsWith("Recording event arena_move_used at ")))
+                    LogAssert.Expect(type, message);
+            }
+
+            Application.logMessageReceived += ExpectAnalytics;
+            try { yield return SwitchScenesDuringPlayback(); }
+            finally { Application.logMessageReceived -= ExpectAnalytics; }
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        private static IEnumerator SwitchScenesDuringPlayback()
+        {
             yield return SceneManager.LoadSceneAsync(MainScene);
             var arena = Object.FindFirstObjectByType<RectangleArena>();
             arena.Select(CombatMove.Dash);
@@ -242,7 +260,6 @@ namespace WelpTimeToDie.Tests
             arena.Select(CombatMove.Dash);
             yield return null;
             Assert.That(arena.IsWatching, Is.True);
-            LogAssert.NoUnexpectedReceived();
         }
 
         [UnityTest]
@@ -334,7 +351,9 @@ namespace WelpTimeToDie.Tests
             Assert.That(Object.FindFirstObjectByType<RectangleArena>(), Is.SameAs(arena));
             Assert.That(arena.GetComponentInChildren<PlayerPhysicsAnimator>(), Is.SameAs(rig));
             Assert.That(GameObject.Find("Combat HUD"), Is.SameAs(hud));
-            Assert.That(arena.World.Fighters.Count, Is.EqualTo(1));
+            Assert.That(arena.World.Fighters.FindAll(f => f.IsTurret).Count, Is.EqualTo(3));
+            Assert.That(arena.World.Fighters.FindAll(f => f.Goblin != GoblinRole.None).Count, Is.EqualTo(3));
+            Assert.That(arena.World.Fighters.FindAll(f => f.IsBossMage).Count, Is.EqualTo(1));
             Assert.That(arena.World.Finished, Is.False);
             var player = arena.World.Player;
             Assert.That(player.Class, Is.EqualTo(FighterClass.Wizard));
@@ -409,7 +428,7 @@ namespace WelpTimeToDie.Tests
         }
 
         [UnityTest]
-        public IEnumerator BothFinalBossCaveRoutesReachTheIdlingMage()
+        public IEnumerator BothFinalBossCaveRoutesOpenAfterTheDungeonIsCleared()
         {
             yield return SceneManager.LoadSceneAsync(FinalBossScene);
             var arena = Object.FindFirstObjectByType<RectangleArena>();
@@ -422,15 +441,18 @@ namespace WelpTimeToDie.Tests
             yield return new WaitForSeconds(0.15f);
             Assert.That(Quaternion.Angle(pose, spine.localRotation), Is.GreaterThan(0.01f));
 
-            var upper = CrossGap(arena.World.Copy(), -40f, -36f);
+            var cleared = arena.World.Copy();
+            DefeatDungeonGuards(cleared);
+            var upper = CrossGap(cleared.Copy(), -40f, -36f);
             Assert.That(upper.Player.Y, Is.GreaterThan(-1f));
             upper = CrossGap(upper, -29f, -26f);
             upper = CrossGap(upper, -3f, 0f);
             upper = WalkTo(upper, 16f);
             Assert.That(upper.Player.Y, Is.GreaterThan(0.1f), "The upper route should open above the arena.");
-            Assert.That(WalkTo(upper, 38f).Finished, Is.False);
+            Assert.That(upper.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.None));
+            Assert.That(WalkTo(upper, 24f).Fighters.Find(f => f.IsBossMage).Move, Is.Not.EqualTo(CombatMove.None));
 
-            var lower = WalkTo(arena.World.Copy(), -32f);
+            var lower = WalkTo(cleared.Copy(), -32f);
             Assert.That(lower.Player.Y, Is.LessThan(-5f), "The fork should lead into the lower cave.");
             var walking = lower.Copy();
             for (int step = 0; step < 12 && !walking.Lost; step++) walking = Resolve(walking, CombatMove.Move);
@@ -441,13 +463,211 @@ namespace WelpTimeToDie.Tests
             lower = CrossGap(lower, 0f, 3f);
             lower = WalkTo(lower, 16f);
             Assert.That(lower.Player.Y, Is.EqualTo(0f).Within(0.03f));
-            Assert.That(WalkTo(lower, 38f).Finished, Is.False);
+            lower.Player.Health = 1;
+            lower = WalkTo(lower, 24f);
+            Assert.That(lower.Fighters.Find(f => f.IsBossMage).Move, Is.Not.EqualTo(CombatMove.None));
+            Assert.That(lower.Player.Health, Is.EqualTo(Mathf.Ceil(lower.Player.MaxHealth * 0.75f)));
 
             var terrain = arena.World.Terrain;
             Assert.That(terrain.Fits(-30f, 8.01f), Is.True, "The upper offshoot should be open.");
             Assert.That(terrain.Fits(-34f, 8.01f), Is.False, "The upper offshoot should end in rock.");
             Assert.That(terrain.Fits(-6f, -14.99f), Is.True, "The lower offshoot should be open.");
             Assert.That(terrain.Fits(-2f, -14.99f), Is.False, "The lower offshoot should end in rock.");
+        }
+
+        private static void DefeatDungeonGuards(RectangleCombat world)
+        {
+            foreach (var f in world.Fighters)
+                if (f.IsTurret || f.Goblin != GoblinRole.None) f.Health = 0;
+        }
+
+        [UnityTest]
+        public IEnumerator FinalBossGateRepelsBothLanesAndBlinkUntilLastGuardFalls()
+        {
+            yield return SceneManager.LoadSceneAsync(FinalBossScene);
+            var live = Object.FindFirstObjectByType<RectangleArena>().World;
+            foreach (float y in new[] { 0.002f, 7.002f })
+            {
+                var world = live.Copy();
+                DefeatDungeonGuards(world);
+                var last = world.Fighters.Find(f => f.IsTurret);
+                last.Health = 1;
+                world.Player.X = 20;
+                world.Player.Y = y;
+                world = Resolve(world, CombatMove.Move);
+                Assert.That(world.Player.X, Is.LessThan(20.55f));
+                Assert.That(world.Player.VelocityX, Is.LessThan(0));
+                Assert.That(world.LastEvent, Is.EqualTo("This area currently cannot be accessed"));
+                world.Player.Class = FighterClass.Wizard;
+                world = Resolve(world, CombatMove.Backstep, 1, 0);
+                Assert.That(world.Player.X, Is.LessThan(21));
+                Assert.That(world.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.None));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator FinalBossTurretsRequireSightAndVisorBlastWaitsForGroundContact()
+        {
+            yield return SceneManager.LoadSceneAsync(FinalBossScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            var world = arena.World.Copy();
+            var turret = world.Fighters.Find(f => f.IsTurret);
+            var turrets = world.Fighters.FindAll(f => f.IsTurret);
+            Assert.That(turrets, Has.Count.EqualTo(3));
+            foreach (var enemy in turrets)
+            {
+                Assert.That(world.Terrain.Fits(enemy.X, enemy.Y, enemy), Is.True);
+                Assert.That(enemy.Health, Is.EqualTo(7));
+                Assert.That(enemy.MaxHealth, Is.EqualTo(7));
+            }
+            world.PlanEnemies();
+            Assert.That(turret.Move, Is.EqualTo(CombatMove.None));
+            world.Player.X = turret.X;
+            world.Player.Y = 8.002f;
+            world.PlanEnemies();
+            Assert.That(turret.Move, Is.EqualTo(CombatMove.None), "Rock blocks sight.");
+            world.Player.X = turret.X - 2;
+            world.Player.Y = 0.002f;
+            world.PlanEnemies();
+            Assert.That(turret.Move, Is.EqualTo(CombatMove.Pulse));
+            var blocked = world.Copy();
+            blocked.Player.Y = 8.002f;
+            for (int i = 0; i < 10; i++) blocked.Step();
+            Assert.That(blocked.Projectiles, Is.Empty, "Recheck sight at release.");
+            var firing = world.Copy();
+            for (int i = 0; i < 9; i++) firing.Step();
+            Assert.That(firing.Projectiles.Count, Is.EqualTo(1));
+            Assert.That(firing.Fighters[1].Y, Is.LessThan(turret.Y));
+            var bodyHit = world.Copy();
+            bodyHit.Fighters[1].Y = 0.85f;
+            var lethalBodyHit = bodyHit.Copy();
+            var wreck = lethalBodyHit.Fighters[1];
+            wreck.Health = 2;
+            foreach (var other in lethalBodyHit.Fighters)
+                if (other != wreck && !other.IsPlayer && !other.IsBossMage) other.Health = 0;
+            var bodyTarget = bodyHit.Fighters[1];
+            bodyHit.Player.Class = FighterClass.Rogue;
+            var stab = RectangleCombat.Spec(bodyHit.Player, CombatMove.Punch);
+            for (int hit = 1; hit <= 2; hit++)
+            {
+                bodyHit.Player.Move = CombatMove.None;
+                bodyHit.Player.Cooldowns[(int)CombatMove.Punch] = 0;
+                bodyHit.Player.X = turret.X - 2;
+                bodyHit.Player.VelocityX = 0;
+                Assert.That(bodyHit.Start(0, CombatMove.Punch, 1, 0), Is.True);
+                for (int i = 0; i < stab.Startup; i++) bodyHit.Step();
+                Assert.That(bodyTarget.Health, Is.EqualTo(bodyTarget.MaxHealth - hit * stab.Damage));
+                Assert.That(bodyTarget.IsAlive, Is.True, "A body hit should spare the visor.");
+            }
+
+            var stage = arena.GetComponent<RectangleStage>();
+            Assert.That(lethalBodyHit.Start(0, CombatMove.Punch, 1, 0), Is.True);
+            lethalBodyHit.Step();
+            Assert.That(wreck.IsAlive, Is.False);
+            float wreckHeight = wreck.Y;
+            for (int i = 0; i < 10; i++) lethalBodyHit.Step();
+            Assert.That(wreck.Y, Is.LessThan(wreckHeight));
+            Assert.That(wreck.IsGrounded, Is.True);
+            Assert.That(lethalBodyHit.Player.Health, Is.EqualTo(lethalBodyHit.Player.MaxHealth));
+            stage.Draw(lethalBodyHit);
+            var wreckRig = System.Array.Find(stage.GetComponentsInChildren<GundamPhysicsAnimator>(), rig => rig.name == wreck.Name);
+            Assert.That(wreckRig, Is.Not.Null, "A body kill should leave a visible wreck.");
+            Assert.That(wreckRig.HeadBroken || wreckRig.CanFire, Is.False);
+
+            turret.Y = 0.5f;
+            world.Player.Y = 0.5f;
+            world.Player.TerrainGrounded = false;
+            Assert.That(turret.Health, Is.EqualTo(turret.MaxHealth));
+            Assert.That(world.Start(0, CombatMove.Punch, 1, 0), Is.True);
+            world.Step();
+            Assert.That(turret.IsAlive, Is.False);
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth));
+            stage.Draw(world);
+            Assert.That(Object.FindFirstObjectByType<GundamPhysicsAnimator>().HeadBroken, Is.True);
+            for (int i = 0; i < 10; i++) world.Step();
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth - 4));
+        }
+
+        [UnityTest]
+        public IEnumerator FinalBossUsesMeleeUpCloseAndSpellsAtRange()
+        {
+            yield return SceneManager.LoadSceneAsync(FinalBossScene);
+            var world = Object.FindFirstObjectByType<RectangleArena>().World.Copy();
+            DefeatDungeonGuards(world);
+            world.Player.X = 36.5f;
+            world.Step();
+            var mage = world.Fighters.Find(f => f.IsBossMage);
+            var punch = world.Copy();
+            punch.PlanEnemies();
+            Assert.That(punch.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.Punch));
+            mage.Cooldowns[(int)CombatMove.Punch] = 32;
+            var grab = world.Copy();
+            for (int i = 0; i < 8; i++) grab.Step();
+            Assert.That(grab.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.Grab));
+            Assert.That(grab.Player.Y, Is.GreaterThan(0.1f));
+            for (int i = 0; i < 6; i++) grab.Step();
+            Assert.That(grab.Player.VelocityX, Is.LessThan(-10));
+            mage.Cooldowns[(int)CombatMove.Grab] = 32;
+            var stomp = world.Copy();
+            for (int i = 0; i < 14; i++) stomp.Step();
+            Assert.That(stomp.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.Stomp));
+            Assert.That(stomp.Player.Health, Is.LessThan(stomp.Player.MaxHealth));
+            world.Player.X = 24;
+            world.PlanEnemies();
+            Assert.That(mage.Move, Is.EqualTo(CombatMove.Special));
+            for (int i = 0; i < RectangleCombat.Spec(mage, CombatMove.Special).Startup; i++) world.Step();
+            Assert.That(world.Projectiles[0].Spec.Damage, Is.GreaterThan(6));
+            world.Player.X = 30;
+            for (int i = 0; i < 22; i++) world.Step();
+            Assert.That(mage.Move, Is.EqualTo(CombatMove.MagicHit));
+            Assert.That(world.Projectiles.FindAll(p => p.Spec.Name == "Magic Missiles").Count, Is.EqualTo(2));
+        }
+
+        [UnityTest]
+        public IEnumerator FinalBossSummonCanBeInterruptedAndRequiresBothGolemsForVictory()
+        {
+            yield return SceneManager.LoadSceneAsync(FinalBossScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            var world = arena.World.Copy();
+            DefeatDungeonGuards(world);
+            world.Player.X = 26;
+            world.Player.Health = 200;
+            for (int i = 0; i < 120 && world.Fighters.Find(f => f.IsBossMage).Move != CombatMove.Summon; i++)
+                world.Step();
+            var mage = world.Fighters.Find(f => f.IsBossMage);
+            Assert.That(mage.Move, Is.EqualTo(CombatMove.Summon), $"Player at {world.Player.X}, {world.Player.Y}. {world.LastEvent}");
+            var counter = world.Copy();
+            counter.Player.X = mage.X - 2.4f;
+            counter.Player.Y = mage.Y;
+            counter.Player.Stun = 0;
+            counter.Player.VelocityX = counter.Player.VelocityY = 0;
+            Assert.That(counter.Start(0, CombatMove.Punch, 1, 0), Is.True);
+            counter.Step();
+            Assert.That(counter.Fighters.Find(f => f.IsBossMage).Move, Is.EqualTo(CombatMove.None));
+            for (int i = 0; i < 48; i++) counter.Step();
+            Assert.That(counter.Fighters.Exists(f => f.IsGolem), Is.False);
+            for (int i = 0; i < 48 && mage.Elapsed < 47 && mage.Move == CombatMove.Summon; i++) world.Step();
+            Assert.That(mage.Elapsed, Is.EqualTo(47));
+            Assert.That(world.Fighters.Exists(f => f.IsGolem), Is.False);
+            var stage = arena.GetComponent<RectangleStage>();
+            stage.Draw(world);
+            var forecast = RectanglePlan.Create(world, CombatMove.Wait, 1);
+            stage.PreparePreview(forecast);
+            stage.DrawPreview(forecast, 0.7f);
+            stage.HidePreview();
+            world.Step();
+            stage.Draw(world);
+            var golems = world.Fighters.FindAll(f => f.IsGolem);
+            Assert.That(golems.Count, Is.EqualTo(2));
+            foreach (var f in golems)
+            {
+                Assert.That(f.X, Is.GreaterThan(14));
+                Assert.That(world.Terrain.Fits(f.X, f.Y, f), Is.True);
+            }
+            mage.Health = 0;
+            Assert.That(world.Won, Is.False);
+            golems[0].Health = golems[1].Health = 0;
+            Assert.That(world.Won, Is.True);
         }
 
         private static RectangleCombat CrossGap(RectangleCombat world, float left, float right, float power = 0.55f)

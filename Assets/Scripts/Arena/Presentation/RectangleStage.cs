@@ -41,6 +41,7 @@ namespace WelpTimeToDie.RectanglePrototype
         internal void UnbindLevel()
         {
             // Forget all scene references before releasing any surviving preview objects.
+            ReleaseDungeon();
             BindLevel(null, null, null, null, null, null, null);
             var previousGhosts = ghosts;
             ghosts = null;
@@ -69,9 +70,10 @@ namespace WelpTimeToDie.RectanglePrototype
             Destroy(rig.gameObject);
         }
 
-        private void EnsurePlayers(RectangleCombat world)
+        private void EnsurePlayers(RectangleCombat world, bool preview = false)
         {
             partnerSlot = world.PartnerIndex;
+            if (world.IsFinal) EnsureDungeon(world, preview);
             if (partnerSlot >= 0 && partnerRig == null && playerAnimator != null)
             {
                 partnerRig = Instantiate(playerAnimator, playerAnimator.transform.parent);
@@ -100,7 +102,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private static T Live<T>(T component) where T : Component => component == null ? null : component;
 
         internal GolemPhysicsAnimator EnemyRig(int index) =>
-            Live(index == 1 ? enemyGolem : index == 2 ? secondGolem : null);
+            Live(index == firstGolemSlot ? enemyGolem : index == firstGolemSlot + 1 ? secondGolem : null);
         internal SpriteRenderer EnemyBody(int index) =>
             Live(index == 1 ? enemyBody : index == 2 ? secondEnemyBody : null);
         internal PlayerPhysicsAnimator GoblinRig(int index) =>
@@ -141,7 +143,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public void PreparePreview(RectanglePlan plan)
         {
             var last = plan.Frames[plan.Frames.Count - 1];
-            EnsurePlayers(last);
+            EnsurePlayers(last, preview: true);
             EnsureGoblinRigs(last);
             if (ghosts == null || ghosts.FighterCount != last.Fighters.Count)
             {
@@ -155,6 +157,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (aimMarker != null) aimMarker.enabled = false;
             var future = ghosts.Draw(plan, time, out float blend);
+            if (future.IsFinal) ShowDungeonPreview(future);
             DrawAttackEffects(future, blend);
             return future;
         }
@@ -163,6 +166,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             ghosts?.Hide();
             if (aimMarker != null) aimMarker.enabled = true;
+            if (drawnWorld?.IsFinal == true) ShowDungeonPreview(drawnWorld);
             if (drawnWorld != null) DrawAttackEffects(drawnWorld);
         }
 
@@ -175,6 +179,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void ResetRig() 
         {
+            if (mage != null) mage.ResetRig();
             if (enemyGolem != null) enemyGolem.ResetRig();
             if (secondGolem != null) secondGolem.ResetRig();
             if (playerAnimator != null) playerAnimator.ResetRig();
@@ -310,6 +315,16 @@ namespace WelpTimeToDie.RectanglePrototype
                 {
                     if (partnerRig != null) partnerRig.Show(fighter, world.Frame, false);
                 }
+                else if (fighter.IsBossMage)
+                {
+                    mage.Show(fighter);
+                    if (world.BossAwake && fighter.IsAlive) DrawHealthBar(fighter.X, visualTop, fighter, Violet);
+                }
+                else if (fighter.IsTurret)
+                {
+                    ShowTurret(turrets[i], fighter);
+                    if (fighter.IsAlive && !fighter.Concealed) DrawHealthBar(fighter.X, visualTop, fighter, color);
+                }
                 else if (rig != null)
                 {
                     rig.Show(fighter, world.Frame, false);
@@ -329,7 +344,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
                 else if (body != null) DrawBody(body, fighter, null, 0, color);
 
-                if (!fighter.IsAlive) continue;
+                if (!fighter.IsAlive || !world.InEncounter(fighter)) continue;
                 enemyFeet = Mathf.Min(enemyFeet, fighter.Y);
                 enemyTop = Mathf.Max(enemyTop, visualTop);
             }

@@ -169,7 +169,7 @@ namespace WelpTimeToDie.RectanglePrototype
             int count = 0;
             foreach (var fighter in world.Fighters)
             {
-                if (fighter.IsPlayer) continue;
+                if (fighter.IsPlayer || !world.InEncounter(fighter)) continue;
                 if (count == enemyCards.Count)
                 {
                     var card = new FighterCard(this, enemyList, "Enemy", Amber, false);
