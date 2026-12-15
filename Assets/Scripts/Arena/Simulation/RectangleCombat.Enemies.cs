@@ -21,7 +21,7 @@ namespace WelpTimeToDie.RectanglePrototype
             for (int i = 1; i < Fighters.Count; i++)
             {
                 var enemy = Fighters[i];
-                if (!enemy.IsReady) continue;
+                if (enemy.IsPlayer || !enemy.IsReady) continue;
                 if (enemy.Charmed) { PlanCharmedFighter(i); continue; }
                 if (enemy.Goblin != GoblinRole.None || (golemPair && i <= 2)) continue;
                 float dx = Player.X - enemy.X;
@@ -199,9 +199,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 : end != start && SegmentHitsBox(start.x, start.y, end.x, end.y, left, player.Y, right, top);
             if (!hit) return;
 
-            attacker.HitTargets |= 1;
+            attacker.HitTargets |= 1 << ActiveIndex;
             float direction = raisingRock ? (player.X < spike.center.x ? -1 : 1) : attacker.Facing;
-            hits.Add(new Hit { Attacker = index, Target = 0, Spec = spec, Direction = direction });
+            hits.Add(new Hit { Attacker = index, Target = ActiveIndex, Spec = spec, Direction = direction });
         }
     }
 }

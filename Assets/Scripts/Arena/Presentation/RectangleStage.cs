@@ -18,7 +18,10 @@ namespace WelpTimeToDie.RectanglePrototype
         private GameObject axeGoblin;
         private GolemPhysicsAnimator secondGolem;
         private SpriteRenderer secondEnemyBody;
-        private readonly PlayerPhysicsAnimator[] goblinRigs = new PlayerPhysicsAnimator[3];
+        private readonly PlayerPhysicsAnimator[] goblinRigs = new PlayerPhysicsAnimator[4];
+        private PlayerPhysicsAnimator partnerRig;
+        private int partnerSlot = -1;
+        private int displayedPlayer;
 
         internal void BindLevel(Camera camera, Transform spawn, SpriteRenderer body, GolemPhysicsAnimator golem,
             GameObject shield, GameObject spear, GameObject axe)
@@ -35,10 +38,15 @@ namespace WelpTimeToDie.RectanglePrototype
 
         internal void UnbindLevel()
         {
-            ghosts?.Dispose();
+            // Forget all scene references before releasing any surviving preview objects.
+            BindLevel(null, null, null, null, null, null, null);
+            var previousGhosts = ghosts;
             ghosts = null;
             drawnWorld = null;
             aimMarker = null;
+            ReleaseRig(partnerRig);
+            partnerRig = null;
+            partnerSlot = -1;
             ReleaseRig(secondGolem);
             ReleaseRig(secondEnemyBody);
             secondGolem = null;
@@ -48,7 +56,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 ReleaseRig(goblinRigs[i]);
                 goblinRigs[i] = null;
             }
-            BindLevel(null, null, null, null, null, null, null);
+            displayedPlayer = 0;
+            previousGhosts?.Dispose();
         }
 
         private static void ReleaseRig(Component rig)
@@ -56,6 +65,18 @@ namespace WelpTimeToDie.RectanglePrototype
             if (rig == null) return;
             rig.gameObject.SetActive(false);
             Destroy(rig.gameObject);
+        }
+
+        private void EnsurePlayers(RectangleCombat world)
+        {
+            partnerSlot = world.PartnerIndex;
+            if (partnerSlot >= 0 && partnerRig == null && playerAnimator != null)
+            {
+                partnerRig = Instantiate(playerAnimator, playerAnimator.transform.parent);
+                partnerRig.name = "Partner";
+            }
+            if (world.Fighters.Count > 2 && world.Fighters[2].IsGolem)
+                EnsureSecondGolem(world.Fighters.Count);
         }
 
         private void EnsureSecondGolem(int fighterCount)
@@ -73,10 +94,15 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        internal GolemPhysicsAnimator EnemyRig(int index) => index == 1 ? enemyGolem : index == 2 ? secondGolem : null;
-        internal SpriteRenderer EnemyBody(int index) => index == 1 ? enemyBody : index == 2 ? secondEnemyBody : null;
+        // A destroyed Unity component compares equal to null but still passes C# ?. and ?? checks.
+        private static T Live<T>(T component) where T : Component => component == null ? null : component;
+
+        internal GolemPhysicsAnimator EnemyRig(int index) =>
+            Live(index == 1 ? enemyGolem : index == 2 ? secondGolem : null);
+        internal SpriteRenderer EnemyBody(int index) =>
+            Live(index == 1 ? enemyBody : index == 2 ? secondEnemyBody : null);
         internal PlayerPhysicsAnimator GoblinRig(int index) =>
-            index >= 3 && index < 3 + goblinRigs.Length ? goblinRigs[index - 3] : null;
+            Live(index == partnerSlot ? partnerRig : index >= 3 && index < 3 + goblinRigs.Length ? goblinRigs[index - 3] : null);
 
         private void EnsureGoblinRigs(RectangleCombat world)
         {
@@ -97,9 +123,10 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void AdvanceRig(float seconds) 
         {
-            enemyGolem?.Simulate(Mathf.Min(seconds, 0.1f));
-            secondGolem?.Simulate(Mathf.Min(seconds, 0.1f));
-            playerAnimator?.Simulate(Mathf.Min(seconds, 0.1f));
+            if (enemyGolem != null) enemyGolem.Simulate(Mathf.Min(seconds, 0.1f));
+            if (secondGolem != null) secondGolem.Simulate(Mathf.Min(seconds, 0.1f));
+            if (partnerRig != null) partnerRig.Simulate(Mathf.Min(seconds, 0.1f));
+            if (playerAnimator != null) playerAnimator.Simulate(Mathf.Min(seconds, 0.1f));
             foreach (var rig in goblinRigs)
                 if (rig != null && rig.isActiveAndEnabled) rig.Simulate(Mathf.Min(seconds, 0.1f));
         }
@@ -112,7 +139,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public void PreparePreview(RectangleCombat origin, RectanglePlan plan)
         {
             var last = plan.Frames[plan.Frames.Count - 1];
-            EnsureSecondGolem(last.Fighters.Count);
+            EnsurePlayers(last);
             EnsureGoblinRigs(last);
             if (ghosts == null || ghosts.FighterCount != last.Fighters.Count)
             {
@@ -141,9 +168,10 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void ResetRig() 
         {
-            enemyGolem?.ResetRig();
-            secondGolem?.ResetRig();
-            playerAnimator?.ResetRig();
+            if (enemyGolem != null) enemyGolem.ResetRig();
+            if (secondGolem != null) secondGolem.ResetRig();
+            if (playerAnimator != null) playerAnimator.ResetRig();
+            if (partnerRig != null) partnerRig.ResetRig();
             foreach (var rig in goblinRigs)
             {
                 if (rig == null) continue;
@@ -231,7 +259,14 @@ namespace WelpTimeToDie.RectanglePrototype
         public void Draw(RectangleCombat world, float aimDirection = 0, RectangleCombat next = null, float blend = 0)
         {
             used = 0;
-            Color playerColor = world.Player.Class == FighterClass.Wizard ? PlayerPhysicsAnimator.WizardTint : Blue;
+            EnsurePlayers(world);
+            if (displayedPlayer != world.ActiveIndex)
+            {
+                displayedPlayer = world.ActiveIndex;
+                if (playerAnimator != null) playerAnimator.ResetRig();
+                if (partnerRig != null) partnerRig.ResetRig();
+            }
+            Color playerColor = world.ActiveIndex == 0 ? Blue : Violet;
             float playerBlend = next != null && next.Player.BlinkFrame > world.Player.BlinkFrame ? 0 : blend;
             
             // Draw Player or Physics Rig
@@ -250,21 +285,25 @@ namespace WelpTimeToDie.RectanglePrototype
                 DrawBody(playerBody, world.Player, next?.Player, playerBlend, playerColor, aimDirection);
             }
 
-            EnsureSecondGolem(world.Fighters.Count);
             EnsureGoblinRigs(world);
             DrawFinishPoint(world);
             float enemyFeet = float.PositiveInfinity, enemyTop = float.NegativeInfinity;
             for (int i = 1; i < world.Fighters.Count; i++)
             {
-                var fighter = world.Fighters[i].Copy();
-                var following = next != null && i < next.Fighters.Count ? next.Fighters[i] : fighter;
+                var fighter = world.DisplayFighter(i).Copy();
+                var following = next != null && i < next.Fighters.Count ? next.DisplayFighter(i) : fighter;
                 fighter.X = Mathf.Lerp(fighter.X, following.X, blend);
                 fighter.Y = Mathf.Lerp(fighter.Y, following.Y, blend);
                 var rig = EnemyRig(i);
                 var body = EnemyBody(i);
                 Color color = i == 1 ? Amber : Violet;
                 float visualTop = fighter.Y + fighter.BodyHeight;
-                if (rig != null)
+                if (fighter.IsPlayer)
+                {
+                    if (partnerRig != null) partnerRig.Show(fighter, world.Frame, false);
+                    if (fighter.IsAlive) DrawHealthBar(fighter.X, visualTop, fighter, world.ActiveIndex == 0 ? Violet : Blue);
+                }
+                else if (rig != null)
                 {
                     rig.Show(fighter, world.Frame, false);
                     visualTop = rig.VisualTop(visualTop);
@@ -358,7 +397,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private void DrawHealthBar(float x, float top, RectangleFighter fighter, Color color)
         {
             float barY = top + 0.3f;
-            float barWidth = 1.1f * fighter.SizeMultiplier;
+            float barWidth = fighter.IsPlayer ? 1.1f : 1.65f;
             Box(x, barY, barWidth, 0.07f, new Color(0.2f, 0.25f, 0.3f));
             float fill = barWidth * fighter.Health / fighter.MaxHealth;
             if (fill > 0) Box(x - (barWidth - fill) / 2, barY, fill, 0.07f, color);

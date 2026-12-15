@@ -110,6 +110,18 @@ namespace WelpTimeToDie.RectanglePrototype
             return bone == PlayerBone.UpperSpine || bone == PlayerBone.LowerSpine || bone == PlayerBone.Head ? -degrees : degrees;
         }
 
+        private bool awaitingPose;
+
+        // The imported stick figure has a visible default pose at the prefab origin.
+        // A newly enabled runtime rig should only appear once combat has placed and tinted it.
+        private void OnEnable()
+        {
+            if (lastFrame >= 0 || goblinRole != GoblinRole.None) return;
+            awaitingPose = true;
+            foreach (var part in GetComponentsInChildren<SpriteRenderer>(true))
+                part.forceRenderingOff = true;
+        }
+
         public void PlaceAtFeet(Vector2 feet, int facing)
         {
             transform.position = new Vector3(feet.x, feet.y + feetOffset, transform.position.z);
@@ -146,7 +158,13 @@ namespace WelpTimeToDie.RectanglePrototype
                     fighter.HurtFlash > 0 ? Color.Lerp(WizardTint, Color.white, 0.55f) : WizardTint)
                 : (!fighter.IsAlive ? DeadTint : fighter.HurtFlash > 0 ? HurtTint : Color.white);
             if (preview) tint.a = 0.65f;
-            foreach (var part in parts) if (part != null) part.color = tint;
+            foreach (var part in parts)
+            {
+                if (part == null) continue;
+                part.color = tint;
+                if (awaitingPose) part.forceRenderingOff = false;
+            }
+            awaitingPose = false;
             if (goblinWeapon != null) goblinWeapon.gameObject.SetActive(fighter.HasWeapon(frame));
         }
 

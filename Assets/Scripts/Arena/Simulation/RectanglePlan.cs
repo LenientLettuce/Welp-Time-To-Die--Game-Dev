@@ -6,6 +6,7 @@ namespace WelpTimeToDie.RectanglePrototype
     public sealed class RectanglePlan
     {
         public readonly List<RectangleCombat> Frames = new List<RectangleCombat>();
+        public float PartnerDamage { get; private set; }
         public string Summary { get; private set; }
         public string MoveName { get; private set; }
         internal CombatMove StartedMove { get; private set; }
@@ -15,10 +16,10 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public static int RecommendBlockDuration(RectangleCombat live, float direction)
         {
-            if (!live.CanStart(0, CombatMove.Block)) return 0;
+            if (!live.CanStart(live.ActiveIndex, CombatMove.Block)) return 0;
             var simulation = live.Copy();
-            simulation.Start(0, CombatMove.Block, direction, 0, blockFrames: RectangleCombat.MaxBlockFrames);
-            while (simulation.Player.Move == CombatMove.Block && !simulation.Finished)
+            simulation.Start(simulation.ActiveIndex, CombatMove.Block, direction, 0, blockFrames: RectangleCombat.MaxBlockFrames);
+            while (simulation.Player.Move == CombatMove.Block && simulation.Player.IsAlive && !simulation.Finished)
                 simulation.Step();
             return Math.Max(0, simulation.LastPlayerBlockFrame - live.Frame);
         }
@@ -30,12 +31,12 @@ namespace WelpTimeToDie.RectanglePrototype
         public static RectanglePlan Create(RectangleCombat live, CombatMove move, float aimX, float aimY, float strength,
             int blockFrames, IReadOnlyDictionary<int, int> spellTargets)
         {
-            if (live.Finished || (live.Player.IsReady && !live.CanStart(0, move))) return null;
+            if (live.Finished || (live.Player.IsReady && !live.CanStart(live.ActiveIndex, move))) return null;
             var simulation = live.Copy();
             var plan = new RectanglePlan { MoveName = live.Player.IsReady ? RectangleCombat.Spec(live.Player, move).Name : "Finish move" };
             if (simulation.Player.IsReady)
             {
-                if (!simulation.Start(0, move, aimX, aimY, strength, blockFrames, spellTargets)) return null;
+                if (!simulation.Start(simulation.ActiveIndex, move, aimX, aimY, strength, blockFrames, spellTargets)) return null;
                 plan.StartedMove = move;
             }
             for (int frame = 0; frame < RectangleCombat.PreviewFrames; frame++)
@@ -43,14 +44,14 @@ namespace WelpTimeToDie.RectanglePrototype
                 simulation.Step();
                 simulation.PlanEnemies();
                 plan.Frames.Add(simulation.Copy());
-                if (simulation.Player.IsReady || simulation.Finished) break;
+                if (simulation.Player.IsReady || !simulation.Player.IsAlive || simulation.Finished) break;
             }
             float dealt = 0;
             for (int i = 1; i < simulation.Fighters.Count; i++)
-                dealt += (i < live.Fighters.Count ? live.Fighters[i].Health : simulation.Fighters[i].MaxHealth) -
+                if (!simulation.Fighters[i].IsPlayer) dealt += (i < live.Fighters.Count ? live.Fighters[i].Health : simulation.Fighters[i].MaxHealth) -
                     simulation.Fighters[i].Health;
             float taken = live.Player.Health - simulation.Player.Health;
-            bool multipleEnemies = simulation.Fighters.Count > 2;
+            bool multipleEnemies = simulation.Fighters.Count > (simulation.PartnerIndex < 0 ? 2 : 3);
             bool golemPair = live.Fighters.Count == 3 && simulation.Fighters.Count == 3 &&
                 live.Fighters[1].IsGolem && live.Fighters[2].IsGolem;
             string enemyDamage = golemPair ? $"golems lose {dealt} HP total"
@@ -98,13 +99,20 @@ namespace WelpTimeToDie.RectanglePrototype
                 {
                     var enemy = simulation.Fighters[i];
                     var enemyMove = RectangleCombat.Spec(enemy, enemy.Move);
-                    if (!enemy.IsAlive || enemyMove.Damage <= 0 || enemyMove.Startup <= enemy.Elapsed) continue;
+                    if (enemy.IsPlayer || !enemy.IsAlive || enemyMove.Damage <= 0 || enemyMove.Startup <= enemy.Elapsed) continue;
                     string attacker = multipleEnemies ? enemy.Name : "the enemy";
                     plan.Summary = $"{RectangleCombat.Spec(live.Player, move).Name} ends before {attacker} strikes.";
                     break;
                 }
             }
             else plan.Summary = "Time passes. Nobody takes damage.";
+            if (live.PartnerIndex >= 0)
+            {
+                int partner = live.ActiveIndex == 0 ? live.PartnerIndex : 0;
+                plan.PartnerDamage = live.Fighters[partner].Health - simulation.Fighters[partner].Health;
+                if (plan.PartnerDamage > 0)
+                    plan.Summary = $"{live.Fighters[partner].Name} would lose {plan.PartnerDamage:0.##} HP.";
+            }
             return plan;
         }
     }

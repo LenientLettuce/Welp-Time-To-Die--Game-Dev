@@ -45,8 +45,14 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void Hide(RectangleStage stage, ProceduralTerrainMap terrain)
         {
-            stage?.HidePreview();
-            if (terrainRevision >= 0 && terrain != null) terrain.Features?.ClearPreview();
+            if (stage != null) stage.HidePreview();
+            if (terrainRevision >= 0 && terrain != null && terrain.Features != null) terrain.Features.ClearPreview();
+            Reset();
+        }
+
+        // Unloading a scene must not redraw effects or touch its terrain.
+        public void Reset()
+        {
             InvalidateTerrain();
             shownPlan = null;
         }

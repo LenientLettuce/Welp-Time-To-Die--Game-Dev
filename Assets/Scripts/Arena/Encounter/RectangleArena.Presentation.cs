@@ -22,22 +22,44 @@ namespace WelpTimeToDie.RectanglePrototype
         }
 
 
+        private string SpellHint()
+        {
+            bool charmed = false;
+            for (int i = 1; i < world.Fighters.Count; i++)
+            {
+                var target = world.Fighters[i];
+                if (target.IsPlayer || !target.IsAlive) continue;
+                if (target.Charmed) charmed = true;
+                if (world.CanTargetSpell(world.ActiveIndex, i))
+                    return action.Move == CombatMove.Charm ? "Left-click an enemy to charm"
+                        : $"{action.AssignedMissiles}/3 missiles · left-click + / right-click −";
+            }
+            return charmed ? "Charmed allies cannot be targeted. Choose another move."
+                : "No enemy in sight. Move for a clear shot.";
+        }
+
         private void Render()
         {
-            hud.ShowFighters(world.Fighters, EnemyIntent);
+            hud.ShowFighters(world, EnemyIntent);
             RenderResult();
             bool choosing = Choosing;
-            hud.Barbarian.interactable = hud.Wizard.interactable = runtimeHud && !playing;
+            hud.Barbarian.interactable = hud.Wizard.interactable = false;
+            ArenaHud.Label(hud.Barbarian, $"{world.Player.Name}  /  {world.Player.Class}");
+            ArenaHud.Label(hud.Wizard, playing ? "Resolving" : world.ActiveIndex == 0 ? "A / D aim   S go" : "J / L aim   K go");
             ArenaHud.Selected(hud.Barbarian, world.Player.Class == FighterClass.Barbarian);
             ArenaHud.Selected(hud.Wizard, world.Player.IsWizardPlayer);
             RenderMoveButtons(choosing);
-            ArenaHud.Label(hud.Go, paused ? "Resume >" : !world.Player.IsReady && !world.Finished ? "Continue >" : "Execute move >");
+            ArenaHud.Label(hud.Go, world.Player.Name + "  " + (paused ? "Resume >" : !world.Player.IsReady && !world.Finished ? "Continue >" : "Execute move >"));
             hud.Go.interactable = playing ? paused : plan != null;
             ArenaHud.Label(hud.Pause, paused ? "Resume" : "Pause");
             hud.Pause.interactable = playing;
             hud.Feedback.text = playing ? (paused ? "Playback paused" : "Resolving move")
-                : choosing && action.TargetsEnemies && world.CanStart(0, action.Move)
-                    ? action.Move == CombatMove.Charm ? "Left-click an enemy to charm" : $"{action.AssignedMissiles}/3 missiles · left-click + / right-click −"
+                : !world.Finished && world.Player.Stun > 0 ? $"{world.Player.Name} stunned for {world.Player.Stun}f. Press Continue."
+                : choosing && world.Player.Cooldowns[(int)action.Move] > 0
+                    ? $"{world.Player.Name} needs {world.Player.Cooldowns[(int)action.Move]}f to recharge. Choose another move."
+                : plan != null && plan.PartnerDamage > 0 ? plan.Summary
+                : choosing && action.TargetsEnemies && world.CanStart(world.ActiveIndex, action.Move)
+                    ? SpellHint()
                 : choosing && plan == null ? "Choose an available move" : string.Empty;
             hud.AimLeft.interactable = hud.AimRight.interactable = choosing && !action.TargetsEnemies && !IsArcanePush && action.Move != CombatMove.FlyUp;
             RenderBlockControls(choosing);
@@ -84,7 +106,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     ? (action.AssignedMissiles > 0 ? $"{RectangleCombat.MissileCastFrames(action.AssignedMissiles)}f" : "7–13f")
                     : $"{duration}f";
                 ArenaHud.Label(pair.Value, recharge > 0 ? $"{name}  {recharge}f CD" : $"{name}  {cost}");
-                pair.Value.interactable = choosing && world.CanStart(0, pair.Key);
+                pair.Value.interactable = choosing && world.CanStart(world.ActiveIndex, pair.Key);
                 ArenaHud.Selected(pair.Value, action.Move == pair.Key);
             }
         }
@@ -149,6 +171,7 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.ResultDetails.text = world.Lost
                 ? "You fell before completing the run."
                 : world.HasFinishPoint ? $"You reached the exit with {world.Player.Health} HP."
+                : tutorial ? "You defeated the training golem together!"
                 : $"Both golems fell. You finished with {world.Player.Health} HP.";
             hud.Rematch.Select();
         }

@@ -144,7 +144,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     for (int b = a + 1; b < Fighters.Count; b++)
                     {
                         var first = Fighters[a]; var second = Fighters[b];
-                        if (!first.IsAlive || !second.IsAlive || !OverlapHeight(first, second)) continue;
+                        if ((first.IsPlayer && second.IsPlayer) || !first.IsAlive || !second.IsAlive || !OverlapHeight(first, second)) continue;
                         bool firstOnLeft = previousX[a] <= previousX[b];
                         var left = firstOnLeft ? first : second;
                         var right = firstOnLeft ? second : first;

@@ -48,7 +48,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 firstImpact = 0;
                 player.Capture(0, origin.Player);
                 for (int i = 0; i < enemies.Length; i++)
-                    enemies[i]?.Capture(0, i + 1 < origin.Fighters.Count ? origin.Fighters[i + 1] : null);
+                    enemies[i]?.Capture(0, i + 1 < origin.Fighters.Count ? origin.DisplayFighter(i + 1) : null);
                 for (int i = 0; i < plan.Frames.Count; i++)
                 {
                     var frame = plan.Frames[i];
@@ -58,7 +58,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     bool impact = frame.Player.HurtFlash == 4;
                     for (int j = 0; j < frame.Fighters.Count - 1; j++)
                     {
-                        var fighter = frame.Fighters[j + 1];
+                        var fighter = frame.DisplayFighter(j + 1);
                         var rig = stage.EnemyRig(j + 1);
                         rig?.Show(fighter, frame.Frame, false);
                         rig?.Simulate(1f / RectangleStage.PlaybackRate);
@@ -112,7 +112,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     enemies[i]?.Hide();
                     continue;
                 }
-                var fighter = frame.Fighters[i + 1];
+                var fighter = frame.DisplayFighter(i + 1);
                 bool close = Mathf.Abs(frame.Player.X - fighter.X) < 2.4f && Mathf.Abs(frame.Player.Y - fighter.Y) < 1.6f;
                 enemies[i]?.Draw(index, next, sample - index, alpha, index > 0 && fighter.HurtFlash == 4,
                     !contact && (!close || !playerCue));
@@ -345,6 +345,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 for (int i = 0; i < liveSprites.Length; i++)
                 {
                     var sprite = liveSprites[i];
+                    if (sprite == null) continue;
                     var color = sprite.color;
                     if (!backdropActive) liveAlpha[i] = color.a;
                     color.a = liveAlpha[i] * Mathf.Lerp(1f, 0.17f, alpha);
@@ -356,8 +357,9 @@ namespace WelpTimeToDie.RectanglePrototype
             public void Hide()
             {
                 motion.SetVisible(false);
-                cue.enabled = false;
-                if (path != null) path.enabled = destination.enabled = false;
+                if (cue != null) cue.enabled = false;
+                if (path != null) path.enabled = false;
+                if (destination != null) destination.enabled = false;
                 if (!backdropActive) return;
                 for (int i = 0; i < liveSprites.Length; i++)
                 {
@@ -374,12 +376,9 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 Hide();
                 motion.Dispose();
-                if (path != null)
-                {
-                    UnityEngine.Object.Destroy(path.gameObject);
-                    UnityEngine.Object.Destroy(destination.gameObject);
-                }
-                UnityEngine.Object.Destroy(cue.gameObject);
+                if (path != null) UnityEngine.Object.Destroy(path.gameObject);
+                if (destination != null) UnityEngine.Object.Destroy(destination.gameObject);
+                if (cue != null) UnityEngine.Object.Destroy(cue.gameObject);
             }
 
             private static Color WithAlpha(Color color, float alpha) => new Color(color.r, color.g, color.b, alpha);
@@ -461,6 +460,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     var from = samples[start + i];
                     var to = samples[end + i];
                     var node = nodes[i];
+                    if (node == null) continue;
                     if (i != 0 && node.gameObject.activeSelf != from.Active) node.gameObject.SetActive(from.Active);
                     Vector3 position = i == 0 && sample != next
                         ? SmoothPosition(before, from.Position, to.Position, after, blend)
@@ -471,7 +471,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     node.localScale = Mathf.Sign(from.Scale.x) == Mathf.Sign(to.Scale.x)
                         ? Vector3.LerpUnclamped(from.Scale, to.Scale, blend) : from.Scale;
                 }
-                foreach (var sprite in sprites) sprite.color = tint;
+                foreach (var sprite in sprites) if (sprite != null) sprite.color = tint;
                 SetVisible(true);
             }
 
@@ -497,7 +497,10 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (root != null && root.activeSelf != visible) root.SetActive(visible);
             }
 
-            public void Dispose() => UnityEngine.Object.Destroy(root);
+            public void Dispose()
+            {
+                if (root != null) UnityEngine.Object.Destroy(root);
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private const int GoblinThrowGraceFrames = 18;
         private const int WeaponReturnFrames = FramesPerSecond * 3 / 2;
         private const float ThrowRange = 12;
+        private int ShieldIndex => PartnerIndex < 0 ? 3 : 4;
         private int goblinTunnel = -1;
         private float shieldFollowTarget;
         private Queue<(int DueFrame, float X)> shieldFollowTargets;
@@ -78,7 +79,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private bool TrySpawnGoblins()
         {
-            if (goblinTunnel < 0 || Fighters.Count != 3 || Lost || Won || !Terrain.CanReveal(goblinTunnel, Player))
+            if (goblinTunnel < 0 || Fighters.Count != ShieldIndex || Lost || Won || !Terrain.CanReveal(goblinTunnel, Player))
                 return false;
 
             int towardPlayer = Player.X < Terrain.TunnelMidpoint(goblinTunnel) ? -1 : 1;
@@ -104,7 +105,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void RecordShieldFollow()
         {
-            if (Fighters.Count != 6 || !Fighters[3].IsAlive || Fighters[3].Goblin != GoblinRole.Shield) return;
+            if (Fighters.Count != ShieldIndex + 3 || !Fighters[ShieldIndex].IsAlive || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
             shieldFollowTargets ??= new Queue<(int DueFrame, float X)>();
             shieldFollowTargets.Enqueue((Frame + ShieldDelayFrames, Player.X));
         }
@@ -118,23 +119,23 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void PlanGoblins()
         {
-            if (Fighters.Count != 6 || Fighters[3].Goblin != GoblinRole.Shield) return;
+            if (Fighters.Count != ShieldIndex + 3 || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
             UpdateShieldFollow();
-            var shield = Fighters[3];
-            var spear = Fighters[4];
-            var axe = Fighters[5];
+            var shield = Fighters[ShieldIndex];
+            var spear = Fighters[ShieldIndex + 1];
+            var axe = Fighters[ShieldIndex + 2];
             if (shield.IsReady && !shield.Charmed)
             {
                 float aim = Player.X - shield.X;
                 float follow = shieldFollowTarget - shield.X;
-                if (CanStrike(3, CombatMove.ShieldBash))
-                    Start(3, CombatMove.ShieldBash, aim, 0);
+                if (CanStrike(ShieldIndex, CombatMove.ShieldBash))
+                    Start(ShieldIndex, CombatMove.ShieldBash, aim, 0);
                 else if (Math.Abs(follow) > 1.25f)
-                    StartGoblinStep(3, shieldFollowTarget - Math.Sign(follow) * 1.15f, follow);
+                    StartGoblinStep(ShieldIndex, shieldFollowTarget - Math.Sign(follow) * 1.15f, follow);
                 else if (Math.Abs(follow) > 0.01f) shield.Facing = Math.Sign(follow);
             }
-            PlanGoblinAttacker(4, CombatMove.SpearThrust, shield);
-            PlanGoblinAttacker(5, CombatMove.AxeSwing, shield);
+            PlanGoblinAttacker(ShieldIndex + 1, CombatMove.SpearThrust, shield);
+            PlanGoblinAttacker(ShieldIndex + 2, CombatMove.AxeSwing, shield);
         }
 
         private bool CanStrike(int index, CombatMove move)
@@ -147,9 +148,9 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private bool HasShieldCover(RectangleFighter attacker, RectangleFighter target)
         {
-            if (!attacker.IsPlayer || target.Goblin is not (GoblinRole.Spear or GoblinRole.Axe) || Fighters.Count < 6)
+            if (!attacker.IsPlayer || target.Goblin is not (GoblinRole.Spear or GoblinRole.Axe) || Fighters.Count < ShieldIndex + 3)
                 return false;
-            var shield = Fighters[3];
+            var shield = Fighters[ShieldIndex];
             float shieldDistance = (shield.X - attacker.X) * attacker.Facing;
             float targetDistance = (target.X - attacker.X) * attacker.Facing;
             return shield.Goblin == GoblinRole.Shield && shield.IsAlive && !shield.Charmed && shield.Facing == -attacker.Facing &&

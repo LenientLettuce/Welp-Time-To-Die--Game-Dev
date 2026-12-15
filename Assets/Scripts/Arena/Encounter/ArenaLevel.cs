@@ -58,6 +58,9 @@ namespace WelpTimeToDie.RectanglePrototype
             else
             {
                 if (Application.isPlaying) return;
+#if UNITY_EDITOR
+                if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode) return;
+#endif
                 editorPlayer = Instantiate(prefab, transform).GetComponent<RectangleArena>();
                 editorPlayer.gameObject.hideFlags = HideFlags.DontSave;
                 player = editorPlayer;

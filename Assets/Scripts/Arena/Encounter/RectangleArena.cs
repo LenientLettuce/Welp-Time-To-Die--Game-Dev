@@ -22,6 +22,11 @@ namespace WelpTimeToDie.RectanglePrototype
         private readonly ArenaPreview preview = new ArenaPreview();
 
         private RectangleCombat world;
+        public static FighterClass FirstClass = FighterClass.Barbarian;
+        public static FighterClass SecondClass = FighterClass.Wizard;
+        private bool tutorial;
+        private bool partnerGuidePending;
+        private bool HasBoundLevel => stage != null && terrain != null && mapCamera != null;
         private FighterClass? playerClass;
         private RectanglePlan plan;
         private TerrainHeightMap initialMap;
@@ -54,12 +59,17 @@ namespace WelpTimeToDie.RectanglePrototype
             terrain = map;
             mapCamera = camera;
             practice = isPractice;
+            tutorial = camera.gameObject.scene.name == "Tutorial";
+            partnerGuidePending = tutorial;
+            playerClass = FirstClass;
             stage.BindLevel(camera.GetComponent<Camera>(), spawn, enemyBody, enemyGolem, shieldGoblin, spearGoblin, axeGoblin);
         }
 
         internal void UnbindLevel()
         {
-            stage.UnbindLevel();
+            hud?.CloseGuide();
+            partnerGuidePending = false;
+            if (stage != null) stage.UnbindLevel();
             terrain = null;
             mapCamera = null;
             initialMap = null;
@@ -98,6 +108,7 @@ namespace WelpTimeToDie.RectanglePrototype
             UnityEditor.EditorApplication.playModeStateChanged += FinishRunOnPlayModeExit;
 #endif
             Restart("game_start");
+            if (tutorial) hud.BeginGuide(world.Player.IsWizardPlayer, Select);
         }
 
         private void EnsureEventSystem()
@@ -157,6 +168,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void StepFrame()
         {
+            if (hud == null || hud.Guiding || !HasBoundLevel) return;
             if (world == null || world.Finished) return;
             if (!playing && plan == null)
             {
@@ -164,6 +176,11 @@ namespace WelpTimeToDie.RectanglePrototype
                 next.Step();
                 next.PlanEnemies();
                 ApplyCombatFrame(next);
+                if (!world.Player.IsAlive && !world.Finished)
+                {
+                    world.PassTurn();
+                    action.Reset(world.Player);
+                }
                 paused = true;
                 RefreshPrediction();
                 stage.AdvanceRig(1f / RectangleStage.PlaybackRate);
@@ -185,6 +202,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (!runtimeHud || playing || playerClass == character) return;
             if (character != FighterClass.Barbarian && character != FighterClass.Wizard) return;
+            FirstClass = character;
             playerClass = character;
             Restart("character_changed");
         }
@@ -243,17 +261,19 @@ namespace WelpTimeToDie.RectanglePrototype
                 world.Player.X = spawn.x;
                 world.Player.Y = spawn.y;
                 world.Player.TerrainGrounded = true;
+                if (tutorial) world.Fighters.RemoveAt(2);
                 if (!practice) world.PositionGolemPair();
             }
             else if (!practice) stage.SetStartingPositions(world);
-            if (!practice) world.SetUpMapEncounter();
+            if (!practice && !tutorial) world.SetUpMapEncounter();
+            if (restoreTerrain) world.AddPartner(SecondClass);
             return world;
         }
 
         public void Select(CombatMove move)
         {
             if (playing || world == null || world.Finished || action.Move == move) return;
-            if (playerClass.HasValue && world.Player.Class != playerClass.Value) return;
+
 
             action.Select(move);
             RefreshPrediction();
@@ -281,6 +301,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void Commit()
         {
+            if (hud == null || hud.Guiding || !HasBoundLevel) return;
             if (playing)
             {
                 if (paused) TogglePlaybackPause();
@@ -306,11 +327,29 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (activePlan.StartedMove == CombatMove.MagicHit || activePlan.StartedMove == CombatMove.Charm)
                 action.ClearSpellTargets();
+            bool acted = activePlan.StartedMove != CombatMove.None;
+            if (acted || !world.Player.IsAlive) world.PassTurn();
+            if (!world.Finished && (acted || world.Player.IsReady))
+            {
+                action.Reset(world.Player);
+                hud.BlockDuration.SetValueWithoutNotify(RectangleCombat.DefaultBlockFrames);
+                hud.PushStrength.SetValueWithoutNotify(60);
+            }
             playing = paused = false;
             activePlan = null;
             playbackTime = 0;
             RefreshPrediction();
+            ShowPartnerGuide();
         }
+
+        private void ShowPartnerGuide()
+        {
+            if (!partnerGuidePending || !Choosing || world.ActiveIndex != world.PartnerIndex) return;
+            partnerGuidePending = false;
+            if (world.Player.Class != world.Fighters[0].Class)
+                hud.BeginGuide(world.Player.IsWizardPlayer, Select, classOnly: true);
+        }
+
         private bool AdvancePlanFrame()
         {
             var next = activePlan.Frames[playbackIndex];
@@ -331,10 +370,11 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void Update()
         {
-            if (!runtimeHud) return;
+            if (!runtimeHud || !HasBoundLevel) return;
             analytics.SendStartupEvents();
             if (world == null) return;
-            if (HandleKeyboardInput()) return;
+            ShowPartnerGuide();
+            if (hud.Guiding || HandleKeyboardInput()) return;
             if (!playing)
             {
                 HandleArenaPointerInput();
@@ -368,6 +408,18 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 Restart();
                 return true;
+            }
+
+            if (!playing && !world.Finished)
+            {
+                bool first = world.ActiveIndex == 0;
+                if ((first ? keyboard.aKey : keyboard.jKey).wasPressedThisFrame) Aim(-1);
+                if ((first ? keyboard.dKey : keyboard.lKey).wasPressedThisFrame) Aim(1);
+                if ((first ? keyboard.sKey : keyboard.kKey).wasPressedThisFrame)
+                {
+                    Commit();
+                    return true;
+                }
             }
 
             var focused = EventSystem.current?.currentSelectedGameObject;
@@ -410,8 +462,8 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void LateUpdate()
         {
-            if (!Application.IsPlaying(gameObject) || world == null || hud == null) return;
-            hud.ShowSpellTargets(world, stage, Choosing && action.TargetsEnemies && world.CanStart(0, action.Move),
+            if (!runtimeHud || !HasBoundLevel || world == null || hud?.Root == null) return;
+            hud.ShowSpellTargets(world, stage, Choosing && action.TargetsEnemies && world.CanStart(world.ActiveIndex, action.Move),
                 action.Move == CombatMove.MagicHit, action.SpellTargets);
             if (mapCamera == null) return;
             hud.Recenter.gameObject.SetActive(mapCamera.IsBrowsing);
@@ -450,11 +502,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 mapInput.IsPointerOverHud = null;
                 mapInput.IsRightClickCaptured = null;
             }
+            mapInput = null;
             if (terrain != null) terrain.Generated -= OnMapGenerated;
             if (runtimeHud)
             {
                 analytics.EndRun("arena_closed");
-                preview.Hide(stage, terrain);
+                preview.Reset();
+                hud?.CloseGuide();
                 if (fallbackEventSystem != null)
                 {
                     fallbackEventSystem.SetActive(false);
@@ -469,7 +523,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 hud = null;
             }
             runtimeHud = false;
-            playing = false;
+            playing = paused = false;
             displayedSeed = null;
             world = null;
             plan = null;

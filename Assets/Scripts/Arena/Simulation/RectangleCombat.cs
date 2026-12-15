@@ -45,17 +45,41 @@ namespace WelpTimeToDie.RectanglePrototype
         internal IReadOnlyList<(string Move, float Damage)> PlayerHitsThisFrame => playerHitsThisFrame;
         internal bool RockSpikeRaisedThisFrame { get; private set; }
         public string LastEvent { get; private set; } = "Read enemy intent, choose a move, then preview before committing.";
-        public RectangleFighter Player => Fighters[0];
-        public bool Lost => !Player.IsAlive;
+        public int ActiveIndex { get; private set; }
+        public int PartnerIndex { get; private set; } = -1;
+        public RectangleFighter Player => Fighters[ActiveIndex];
+        internal RectangleFighter DisplayFighter(int slot) =>
+            Fighters[slot == 0 ? ActiveIndex : slot == ActiveIndex ? 0 : slot];
+
+        internal void AddPartner(FighterClass character)
+        {
+            PartnerIndex = Fighters.Count;
+            Player.Name = "P1";
+            var partner = CreatePlayerWorld(character, 1).Player;
+            partner.Name = "P2";
+            partner.X = Clamp(Player.X + 1.6f, LeftLimit(partner), RightLimit(partner));
+            partner.Y = IsPractice ? Player.Y : Terrain?.Surface(partner.X, partner.HalfWidth) ?? Player.Y;
+            partner.TerrainGrounded = Player.TerrainGrounded;
+            if (HasFinishPoint) partner.Health = partner.MaxHealth = RoundCombatValue(partner.MaxHealth * 1.25f);
+            Fighters.Add(partner);
+        }
+
+        internal void PassTurn()
+        {
+            if (PartnerIndex < 0 || Finished) return;
+            int other = ActiveIndex == 0 ? PartnerIndex : 0;
+            if (Fighters[other].IsAlive) ActiveIndex = other;
+        }
+        public bool Lost => !Fighters[0].IsAlive && (PartnerIndex < 0 || !Fighters[PartnerIndex].IsAlive);
         public bool Won
         {
             get
             {
-                if (IsPractice) return false;
+                if (IsPractice || Lost) return false;
                 if (HasFinishPoint && (Lost || Player.X < FinishX - 0.05f ||
                     Player.Y > FinishGroundY + 2 || Player.Y + Player.BodyHeight < FinishGroundY)) return false;
                 for (int i = 1; i < Fighters.Count; i++)
-                    if (Fighters[i].IsAlive && (!HasFinishPoint || Fighters[i].IsGolem)) return false;
+                    if (!Fighters[i].IsPlayer && Fighters[i].IsAlive && (!HasFinishPoint || Fighters[i].IsGolem)) return false;
                 return true;
             }
         }
@@ -135,6 +159,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             var copy = new RectangleCombat(stunRandomState)
             {
+                ActiveIndex = ActiveIndex, PartnerIndex = PartnerIndex,
                 Frame = Frame, LastEvent = LastEvent, HazardsEnabled = HazardsEnabled,
                 IsPractice = IsPractice,
                 TacticalEnemies = TacticalEnemies, Terrain = Terrain?.Copy(), LastPlayerBlockFrame = LastPlayerBlockFrame,
@@ -278,7 +303,8 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 var target = Fighters[targetIndex];
                 int targetMask = 1 << targetIndex;
-                if (!Opponents(attackerIndex, targetIndex) || !target.IsAlive ||
+                bool teammate = attacker.IsPlayer && target.IsPlayer && attackerIndex != targetIndex;
+                if ((!teammate && !Opponents(attackerIndex, targetIndex)) || !target.IsAlive ||
                     (attacker.HitTargets & targetMask) != 0 ||
                     (attacker.Move == CombatMove.Sweep && !target.IsGrounded) ||
                     !MeleeOverlaps(attacker, target, spec.Reach) ||

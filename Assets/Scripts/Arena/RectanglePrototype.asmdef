@@ -2,5 +2,5 @@
     "name": "WelpTimeToDie.RectanglePrototype",
     "rootNamespace": "WelpTimeToDie.RectanglePrototype",
     "references": ["Unity.InputSystem", "UnityEngine.UI", "Unity.TextMeshPro", "Unity.2D.Animation.Runtime", "WelpTimeToDie.Gameplay", "Unity.Services.Analytics", "Unity.Services.Core"],
-    "autoReferenced": false
+    "autoReferenced": true
 }
