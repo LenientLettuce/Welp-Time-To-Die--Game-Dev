@@ -70,7 +70,8 @@ namespace WelpTimeToDie.RectanglePrototype
         public float Health;
         public int MaxHealth, Stun, HurtFlash, HazardCooldown;
         public CombatMove Move;
-        internal CombatMove StartedThisFrame;
+        // Captured in frame snapshots so replay can present even a move that ended this tick.
+        internal CombatMove MoveCue;
         public int Elapsed;
         public int BlockFrames = RectangleCombat.DefaultBlockFrames;
         public int HitTargets;

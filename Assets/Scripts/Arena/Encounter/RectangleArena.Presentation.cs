@@ -206,7 +206,7 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.ResultTitle.color = world.Lost ? new Color32(255, 192, 117, 255) : new Color32(116, 228, 246, 255);
             hud.ResultDetails.text = world.Lost
                 ? "You fell before completing the run."
-                : world.IsFinal ? "You defeated the Boss Mage and cleared the dungeon."
+                : world.IsFinal ? "You defeated the Boss Mage and cleared the run."
                 : world.HasFinishPoint ? "You reached the exit."
                 : tutorial ? "You defeated the training golem together!"
                 : $"Both golems fell. You finished with {world.Player.Health} HP.";

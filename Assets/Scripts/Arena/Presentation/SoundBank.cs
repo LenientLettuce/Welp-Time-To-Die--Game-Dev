@@ -23,7 +23,7 @@ namespace WelpTimeToDie.RectanglePrototype
             bool travel = move is CombatMove.Move or CombatMove.Dash or CombatMove.Jump
                 or CombatMove.Backstep or CombatMove.FlyUp;
             if (fighter.IsBossMage) return bossrage;
-            if (fighter.IsTurret) return gundam;
+            if (fighter.IsTurret) return move == CombatMove.Pulse ? gundam : null;
             if (fighter.Goblin != GoblinRole.None) return goblin;
             if (fighter.IsGolem) return move == CombatMove.Wait ? null : travel ? golemwalk : golem;
             if (!fighter.IsPlayer) return null;

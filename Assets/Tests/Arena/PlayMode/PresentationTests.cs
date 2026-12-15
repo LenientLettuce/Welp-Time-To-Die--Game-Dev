@@ -22,6 +22,9 @@ namespace WelpTimeToDie.Tests
                 "Playable Characters", "The Wizard", "The Rogue" })
             {
                 Press(name);
+                var story = GameObject.Find("The Story").GetComponent<Button>();
+                Assert.AreEqual(story.colors.normalColor, story.targetGraphic.canvasRenderer.GetColor(),
+                    "Inactive tabs must already have their final tint on the frame they appear.");
                 yield return null;
                 Assert.AreEqual(1, Object.FindObjectsByType<LorePortrait>(FindObjectsSortMode.None).Length, name);
                 var camera = GameObject.Find("Lore portrait camera").GetComponent<Camera>();
@@ -114,6 +117,61 @@ namespace WelpTimeToDie.Tests
             Assert.AreEqual("level1", bank.Music("Main").name);
             Assert.AreEqual("boss", bank.Music("FinalBoss").name);
             Assert.AreEqual("click", bank.click.name);
+        }
+
+        [TestCase(FighterClass.Wizard)]
+        [TestCase(FighterClass.Rogue)]
+        public void FireSoundStartsOnRelease(FighterClass hero)
+        {
+            var world = RectangleCombat.CreateBasic(hero, true);
+            Assert.IsTrue(world.Start(0, CombatMove.Special, 1, 0));
+            var bank = Resources.Load<SoundBank>("SoundBank");
+            int release = RectangleCombat.Spec(world.Player, CombatMove.Special).Startup;
+            for (int tick = 1; tick <= release + 1; tick++)
+            {
+                world.Step();
+                var cue = bank.Action(world.Player, world.Player.MoveCue);
+                Assert.AreSame(tick == release ? bank.fire : null, cue);
+            }
+            Assert.That(bank.fire.length, Is.InRange(0.9f, 1.2f));
+        }
+
+        [UnityTest]
+        public IEnumerator SimultaneousGolemStepsShareOneFootfall()
+        {
+            yield return SceneManager.LoadSceneAsync("LevelSelect");
+            yield return null;
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian);
+            // The factory already planned an opening move for each enemy.
+            world.Fighters[1].Move = world.Fighters[2].Move = CombatMove.None;
+            Assert.IsTrue(world.Start(1, CombatMove.Move, -1, 0));
+            Assert.IsTrue(world.Start(2, CombatMove.Move, -1, 0));
+            world.Step();
+            Assert.AreEqual(CombatMove.Move, world.Fighters[1].MoveCue);
+            Assert.AreEqual(CombatMove.Move, world.Fighters[2].MoveCue);
+            GameSound.Resolve(world);
+            var sources = Object.FindFirstObjectByType<GameSound>().GetComponents<AudioSource>();
+            var steps = System.Array.FindAll(sources, s => s.clip != null && s.clip.name == "golemwalk");
+            Assert.AreEqual(1, steps.Length);
+            world.Step();
+            Assert.AreEqual(CombatMove.None, world.Fighters[1].MoveCue);
+            Assert.AreEqual(CombatMove.None, world.Fighters[2].MoveCue);
+        }
+
+        [Test]
+        public void GolemAttackSoundsOnceAtTheFirstActiveFrame()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Barbarian, true);
+            var enemy = world.Fighters[1];
+            enemy.Move = CombatMove.None;
+            enemy.Cooldowns[(int)CombatMove.Punch] = 0;
+            Assert.IsTrue(world.Start(1, CombatMove.Punch, -1, 0));
+            int release = RectangleCombat.Spec(enemy, CombatMove.Punch).Startup;
+            for (int tick = 1; tick <= release + 1; tick++)
+            {
+                world.Step();
+                Assert.AreEqual(tick == release ? CombatMove.Punch : CombatMove.None, enemy.MoveCue);
+            }
         }
 
         [Test]

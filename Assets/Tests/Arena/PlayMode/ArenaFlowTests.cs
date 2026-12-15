@@ -649,10 +649,20 @@ namespace WelpTimeToDie.Tests
             Assert.That(turret.Move, Is.EqualTo(CombatMove.Pulse));
             var blocked = world.Copy();
             blocked.Player.Y = 8.002f;
-            for (int i = 0; i < 10; i++) blocked.Step();
+            for (int i = 0; i < 10; i++)
+            {
+                blocked.Step();
+                Assert.AreEqual(CombatMove.None, blocked.Fighters[1].MoveCue);
+            }
             Assert.That(blocked.Projectiles, Is.Empty, "Recheck sight at release.");
             var firing = world.Copy();
-            for (int i = 0; i < 9; i++) firing.Step();
+            for (int i = 0; i < 8; i++)
+            {
+                firing.Step();
+                Assert.AreEqual(CombatMove.None, firing.Fighters[1].MoveCue);
+            }
+            firing.Step();
+            Assert.AreEqual(CombatMove.Pulse, firing.Fighters[1].MoveCue);
             Assert.That(firing.Projectiles.Count, Is.EqualTo(1));
             Assert.That(firing.Fighters[1].Y, Is.LessThan(turret.Y));
             var bodyHit = world.Copy();

@@ -7,7 +7,7 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         private static GameSound current;
         private SoundBank bank;
-        private AudioSource buttons, music;
+        private AudioSource buttons, music, footstep;
         private const float ClickGain = 0.65f, ActorGain = 0.8f, MusicGain = 0.32f;
         public enum Channel { Music, Effects }
 
@@ -31,7 +31,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 return;
             }
             current.buttons.volume = ClickGain * gain;
-            foreach (var source in current.actors) source.volume = ActorGain * gain;
+            if (current.footstep != null) current.footstep.volume = ActorGain * gain;
+            foreach (var source in current.actors) source.volume = current.EffectVolume(source.clip, gain);
         }
 
         private readonly List<AudioSource> actors = new();
@@ -63,6 +64,10 @@ namespace WelpTimeToDie.RectanglePrototype
             if (current != null) current.buttons.PlayOneShot(current.bank.click);
         }
 
+        // The golem impact peaks much louder than the other effects.
+        private float EffectVolume(AudioClip clip, float gain) =>
+            gain * (clip == bank.golem ? 0.26f : clip == bank.fire || clip == bank.gundam ? 1f : ActorGain);
+
         // Only committed frames reach here. Each fighter can interrupt its own sound.
         internal static void Resolve(RectangleCombat frame)
         {
@@ -70,11 +75,28 @@ namespace WelpTimeToDie.RectanglePrototype
             for (int i = 0; i < frame.Fighters.Count; i++)
             {
                 var fighter = frame.Fighters[i];
-                var clip = current.bank.Action(fighter, fighter.StartedThisFrame);
+                var clip = current.bank.Action(fighter, fighter.MoveCue);
                 if (clip == null) continue;
-                while (current.actors.Count <= i) current.actors.Add(current.Source(ActorGain * Gain(Channel.Effects)));
+                float gain = Gain(Channel.Effects);
+                if (clip == current.bank.golemwalk)
+                {
+                    // Share the final isolated footfall. Adjacent moves and simultaneous
+                    // steps must not restart or double up the four-second recording.
+                    if (current.footstep == null) current.footstep = current.Source(ActorGain * gain);
+                    var step = current.footstep;
+                    if (step.isPlaying) continue;
+                    step.clip = clip;
+                    step.time = 3.53f;
+                    step.Play();
+                    continue;
+                }
+                while (current.actors.Count <= i) current.actors.Add(current.Source(0));
                 var source = current.actors[i];
+                source.Stop();
                 source.clip = clip;
+                source.volume = current.EffectVolume(clip, gain);
+                // Skip the quiet lead-ins so short turns still have an audible cue.
+                source.time = clip == current.bank.golem ? 0.27f : clip == current.bank.magic ? 1.02f : 0f;
                 source.Play();
             }
         }

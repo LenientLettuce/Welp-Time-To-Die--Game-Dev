@@ -268,7 +268,7 @@ namespace WelpTimeToDie.RectanglePrototype
             bool stunEnded = false;
             foreach (var fighter in Fighters)
             {
-                fighter.StartedThisFrame = CombatMove.None;
+                fighter.MoveCue = CombatMove.None;
                 if (fighter.HurtFlash > 0) fighter.HurtFlash--;
                 if (!fighter.IsAlive) continue;
                 if (!fighter.IsRepelled) fighter.RepelledBy = -1;
@@ -288,7 +288,10 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.Elapsed++;
                 if (fighter.Elapsed == 1)
                 {
-                    fighter.StartedThisFrame = fighter.Move;
+                    // Attacks with a wind-up are cued at release, after interruption checks.
+                    bool releaseCue = fighter.IsTurret || fighter.IsGolem ||
+                        (fighter.Move == CombatMove.Special && (fighter.IsWizardPlayer || fighter.IsRoguePlayer));
+                    if (!releaseCue) fighter.MoveCue = fighter.Move;
                     BeginMotion(fighter);
                 }
             }
@@ -333,11 +336,17 @@ namespace WelpTimeToDie.RectanglePrototype
                 var attacker = Fighters[i];
                 if (!attacker.IsAlive || stunnedThisFrame.Contains(attacker) || attacker.Move == CombatMove.None) continue;
                 MoveSpec spec = Spec(attacker, attacker.Move);
+                if (attacker.IsGolem && attacker.Elapsed == 1 &&
+                    attacker.Move is CombatMove.Move or CombatMove.Dash or CombatMove.Backstep or CombatMove.Jump &&
+                    (Mathf.Abs(attacker.X - attacker.FrameOrigin.x) > 0.001f || attacker.VelocityY > 0))
+                    attacker.MoveCue = attacker.Move;
                 if (attacker.IsRepelled && !spec.Projectile && !IsGolemRangedMove(attacker.Move)) continue;
                 if (attacker.Move == CombatMove.CoreLaser && attacker.Elapsed <= spec.Startup)
                     AimLaserAtTarget(attacker);
                 if (attacker.Elapsed == spec.Startup)
                 {
+                    if (attacker.IsGolem && (spec.Damage > 0 || attacker.Move == CombatMove.Stomp))
+                        attacker.MoveCue = attacker.Move;
                     if (attacker.Move == CombatMove.Charm) CastCharm(i);
                     if (attacker.Move == CombatMove.MagicHit) CastMissiles(i);
                     if (IsBlink(attacker)) Teleport(attacker);
@@ -361,6 +370,7 @@ namespace WelpTimeToDie.RectanglePrototype
                     if ((attacker.IsWizardPlayer || attacker.IsBossMage) && attacker.Move == CombatMove.Special)
                     {
                         CastFireball(i, spec);
+                        if (attacker.IsWizardPlayer) attacker.MoveCue = attacker.Move;
                         continue;
                     }
                     bool fireBolt = attacker.IsRoguePlayer && attacker.Move == CombatMove.Special;
@@ -380,6 +390,7 @@ namespace WelpTimeToDie.RectanglePrototype
                         IsFireBolt = fireBolt, SneakAttack = attacker.SneakAttack };
                     if (!fireBolt && attacker.IsRepelled) ReflectFrom(shot, attacker.RepelledBy);
                     Projectiles.Add(shot);
+                    if (fireBolt) attacker.MoveCue = attacker.Move;
                     LastEvent = $"{attacker.Name} released {spec.Name}. Travel time still matters.";
                 }
                 else

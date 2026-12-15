@@ -176,9 +176,9 @@ namespace WelpTimeToDie.LevelFlow
                     break;
                 case Page.Credits:
                     Label(card, "PROJECT CONTRIBUTORS", 100, 17, Mint);
-                    Label(card, "Erum Naushad", 58, 23, Lavender);
-                    Label(card, "Mustafa Hussain", 20, 23, Lavender);
-                    Label(card, "Syed Muhammad Abbas", -18, 23, Lavender);
+                    Label(card, "Mustafa Hussain", 58, 23, Lavender);
+                    Label(card, "Syed Muhammad Abbas", 20, 23, Lavender);
+                    Label(card, "Erum Naushad", -18, 23, Lavender);
                     Label(card, "Built with Unity and TextMesh Pro", -87, 19, Lavender);
                     first = Option(card, "Asset licenses", 0, -160, 370, () => Open(Page.Licenses));
                     Option(card, "Back", 0, -219, 370, Back);
@@ -317,6 +317,8 @@ namespace WelpTimeToDie.LevelFlow
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             var colors = button.colors;
+            // Rebuilt book controls must start in their final tint instead of fading from white.
+            if (page == Page.Lore) colors.fadeDuration = 0f;
             colors.normalColor = surface;
             colors.highlightedColor = colors.selectedColor = footer
                 ? new Color32(71, 55, 112, 255)

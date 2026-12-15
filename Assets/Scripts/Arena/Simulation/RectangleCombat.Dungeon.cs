@@ -137,6 +137,7 @@ namespace WelpTimeToDie.RectanglePrototype
             var turret = Fighters[index];
             int target = VisibleTarget(index, TurretRange);
             if (target < 0) return;
+            turret.MoveCue = CombatMove.Pulse;
             var origin = CorePosition(turret);
             var direction = (CorePosition(Fighters[target]) - origin).normalized;
             SetAim(turret, direction.x, direction.y);
