@@ -495,7 +495,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (!runtimeHud || !HasBoundLevel || world == null || hud?.Root == null) return;
             hud.UpdateStatusLayout();
             hud.ShowSpellTargets(world, stage, Choosing && action.TargetsEnemies && world.CanStart(world.ActiveIndex, action.Move),
-                action.Move == CombatMove.MagicHit, action.SpellTargets);
+                action.Move, action.SpellTargets);
             if (mapCamera == null) return;
             hud.Recenter.gameObject.SetActive(mapCamera.IsBrowsing);
             float height = hud.Root.rect.height;

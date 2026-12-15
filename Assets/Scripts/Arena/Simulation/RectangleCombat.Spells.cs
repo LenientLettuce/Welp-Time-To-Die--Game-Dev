@@ -127,12 +127,13 @@ namespace WelpTimeToDie.RectanglePrototype
 
         internal static int MissileCastFrames(int count) => 7 + 3 * (Math.Max(1, count) - 1);
 
-        public bool CanTargetSpell(int caster, int target)
+        public bool CanTargetSpell(int caster, int target, CombatMove spell = CombatMove.MagicHit)
         {
             if (target == BossIndex && IsFinal && !BossAwake) return false;
             if (target >= 0 && target < Fighters.Count && Fighters[target].Concealed) return false;
             if (caster < 0 || caster >= Fighters.Count || target < 0 || target >= Fighters.Count ||
                 !Opponents(caster, target) || !Fighters[caster].IsAlive || !Fighters[target].IsAlive || Fighters[target].IsHidden) return false;
+            if (spell == CombatMove.Charm && Fighters[target].IsBossMage) return false;
             var start = CorePosition(Fighters[caster]);
             var end = CorePosition(Fighters[target]);
             return Terrain == null || Terrain.ClipBeam(start, end) == end;
@@ -143,7 +144,7 @@ namespace WelpTimeToDie.RectanglePrototype
             var caster = Fighters[index];
             caster.Cooldowns[(int)CombatMove.Charm] = CharmRecharge;
             int selected = caster.SpellTargets[0];
-            if (!CanTargetSpell(index, selected)) return;
+            if (!CanTargetSpell(index, selected, CombatMove.Charm)) return;
             var target = Fighters[selected];
             EndMove(target);
             target.CharmedUntil = Frame + CharmFrames;
@@ -299,6 +300,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (GateLocked) RepelAtGate(fighter);
             fighter.BlinkFrame = Frame;
             fighter.BlinkOrigin = start;
+            fighter.BlinkDestination = new Vector2(fighter.X, fighter.Y);
         }
 
         private void CastFireball(int index, MoveSpec spec)

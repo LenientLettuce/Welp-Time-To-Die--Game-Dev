@@ -27,15 +27,19 @@ namespace WelpTimeToDie.RectanglePrototype
         private string SpellHint()
         {
             bool charmed = false;
+            bool immuneBossInSight = false;
             for (int i = 1; i < world.Fighters.Count; i++)
             {
                 var target = world.Fighters[i];
                 if (target.IsPlayer || !target.IsAlive) continue;
                 if (target.Charmed) charmed = true;
-                if (world.CanTargetSpell(world.ActiveIndex, i))
+                if (action.Move == CombatMove.Charm && target.IsBossMage && world.CanTargetSpell(world.ActiveIndex, i))
+                    immuneBossInSight = true;
+                if (world.CanTargetSpell(world.ActiveIndex, i, action.Move))
                     return action.Move == CombatMove.Charm ? "Click a reticle to charm that enemy"
                         : $"{action.AssignedMissiles}/3 missiles · click to add · right-click to remove";
             }
+            if (immuneBossInSight) return "The Boss Mage is immune to Charm.";
             return charmed ? "Charmed allies cannot be targeted. Choose another move."
                 : "No enemy in sight. Move for a clear shot.";
         }

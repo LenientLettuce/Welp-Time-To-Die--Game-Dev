@@ -23,6 +23,9 @@ namespace WelpTimeToDie.Levels
 
         private ProceduralTerrainMap terrain;
 
+        public static int EntranceColumn(int width, int trailingSurfaceWidth) =>
+            Mathf.Clamp(width - trailingSurfaceWidth, 0, width - 1);
+
         private void OnEnable()
         {
             terrain = GetComponent<ProceduralTerrainMap>();
@@ -44,14 +47,31 @@ namespace WelpTimeToDie.Levels
             var tiles = new TileBase[bounds.size.x * bounds.size.y];
             int roomWidth = ground != null && ground.TrailingSurfaceWidth > 0
                 ? ground.TrailingSurfaceWidth : bounds.size.x;
-            int entrance = Mathf.Max(0, bounds.size.x - roomWidth);
+            int entrance = EntranceColumn(bounds.size.x, roomWidth);
             int roomFloor = terrain.HeightMap.GetColumnHeight(entrance);
 
             if (!RenderCaves(tiles, bounds.size.x))
                 RenderPassage(tiles, bounds.size.x, bounds.size.y, entrance, roomFloor);
             RenderRoom(tiles, bounds.size.x, bounds.size.y, entrance, roomFloor);
+            RenderDoorway(tiles, bounds.size.x, bounds.size.y, entrance, roomFloor);
             wall.ClearAllTiles();
             wall.SetTilesBlock(bounds, tiles);
+        }
+
+        private void RenderDoorway(TileBase[] tiles, int width, int height, int entrance, int floor)
+        {
+            TileBase trim = reinforcedMasonry != null ? reinforcedMasonry : masonry;
+            // Frame both sides of the barrier's grid edge, clear of the machinery insets.
+            for (int y = floor; y < height; y++)
+            {
+                if (entrance > 0) tiles[entrance - 1 + y * width] = trim;
+                tiles[entrance + y * width] = trim;
+            }
+
+            int lintel = floor + PassageHeight;
+            if (lintel >= height) return;
+            if (entrance > 1) tiles[entrance - 2 + lintel * width] = trim;
+            if (entrance + 1 < width) tiles[entrance + 1 + lintel * width] = trim;
         }
 
         private bool RenderCaves(TileBase[] tiles, int width)

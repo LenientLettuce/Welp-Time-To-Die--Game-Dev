@@ -35,11 +35,15 @@ namespace WelpTimeToDie.Levels
             int[] lower = MakeFloor(new Vector2Int(10, -6), new Vector2Int(18, -9),
                 new Vector2Int(29, -9), new Vector2Int(32, lowerShelf),
                 new Vector2Int(42, lowerShelf), new Vector2Int(46, -7),
-                new Vector2Int(56, -7), new Vector2Int(64, 0));
+                new Vector2Int(54, -6), new Vector2Int(60, 0), new Vector2Int(64, 0));
 
             CarveLane(upper, 0);
             CarveLane(lower, 10);
             for (int x = Column(10); x < Column(14); x++)
+                CarveColumn(passages, x, lower[x], upper[x] + 5);
+
+            // Leave a shared landing on the cave side of the boss gate.
+            for (int x = Column(59); x < width; x++)
                 CarveColumn(passages, x, lower[x], upper[x] + 5);
 
             // The upper offshoot curls back toward the entrance. The lower one ends in a pocket.

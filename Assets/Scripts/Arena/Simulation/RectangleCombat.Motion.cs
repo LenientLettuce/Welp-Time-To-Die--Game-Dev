@@ -188,6 +188,12 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void MoveOnTerrain(RectangleFighter fighter, float dx, float dy, bool allowStep)
         {
+            // A running or knocked-back dungeon guard must stay reachable while the gate is shut.
+            if (IsFinal && fighter.IsAlive && fighter.Goblin != GoblinRole.None && fighter.X + dx > RightLimit(fighter))
+            {
+                dx = RightLimit(fighter) - fighter.X;
+                if (fighter.VelocityX > 0) fighter.VelocityX = 0;
+            }
             if (Terrain.Move(fighter, dx, dy, allowStep, evaluateFeatures: fighter.IsAlive))
                 LastEvent = $"{fighter.Name} fell onto pit spikes.";
         }

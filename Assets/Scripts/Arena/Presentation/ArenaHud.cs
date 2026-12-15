@@ -320,7 +320,7 @@ namespace WelpTimeToDie.RectanglePrototype
             Guiding || Hit(playersPanel, screen) || Hit(enemiesPanel, screen) || Hit(Footer, screen) || Hit(Advanced, screen) ||
             Hit((RectTransform)Movement.transform, screen) || Hit((RectTransform)Block.transform, screen) || Result.activeSelf;
 
-        public void ShowSpellTargets(RectangleCombat world, RectangleStage stage, bool choosingTargets, bool showCount,
+        public void ShowSpellTargets(RectangleCombat world, RectangleStage stage, bool choosingTargets, CombatMove spell,
             IReadOnlyDictionary<int, int> selected)
         {
             targetLayer.gameObject.SetActive(choosingTargets);
@@ -331,7 +331,7 @@ namespace WelpTimeToDie.RectanglePrototype
             for (int i = 0; i < targetMarkers.Count; i++)
             {
                 var marker = targetMarkers[i];
-                bool visible = i < count && world.CanTargetSpell(world.ActiveIndex, i + 1);
+                bool visible = i < count && world.CanTargetSpell(world.ActiveIndex, i + 1, spell);
                 marker.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
                 var fighter = world.Fighters[i + 1];
@@ -343,7 +343,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 marker.Root.anchoredPosition = position;
                 marker.Root.sizeDelta = Vector2.one * size;
                 selected.TryGetValue(i + 1, out int assigned);
-                marker.Show(assigned, showCount, Mouse.current != null && Hit(marker.Root, Mouse.current.position.ReadValue()));
+                marker.Show(assigned, spell == CombatMove.MagicHit, Mouse.current != null && Hit(marker.Root, Mouse.current.position.ReadValue()));
             }
         }
 
