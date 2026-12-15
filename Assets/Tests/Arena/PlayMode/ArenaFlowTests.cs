@@ -176,6 +176,48 @@ namespace WelpTimeToDie.Tests
         }
 
         [UnityTest]
+        public IEnumerator LevelOneRequiresEveryEnemyAndALivingPlayerAtTheExit()
+        {
+            bool previous = RectangleArena.TwoPlayers;
+            try
+            {
+                foreach (bool duo in new[] { false, true })
+                {
+                    RectangleArena.TwoPlayers = duo;
+                    yield return SceneManager.LoadSceneAsync(MainScene);
+                    yield return null;
+                    var world = Object.FindFirstObjectByType<RectangleArena>().World.Copy();
+                    Assert.IsTrue(world.GoblinsPending);
+                    var runner = world.Fighters[duo ? world.PartnerIndex : 0];
+                    foreach (var fighter in world.Fighters)
+                        if (fighter.IsGolem) fighter.Health = 0;
+                    runner.X = world.FinishX;
+                    runner.Y = world.FinishGroundY;
+                    Assert.IsTrue(world.ExitLocked);
+                    Assert.IsFalse(world.Won);
+                    world.Step();
+                    var guards = world.Fighters.FindAll(f => f.Goblin != GoblinRole.None);
+                    Assert.AreEqual(3, guards.Count);
+                    foreach (var guard in guards)
+                    {
+                        Assert.IsTrue(world.ExitLocked);
+                        Assert.IsFalse(world.Won);
+                        guard.Health = 0;
+                    }
+                    Assert.IsFalse(world.ExitLocked);
+                    runner.X = world.FinishX - 3;
+                    Assert.IsFalse(world.Won);
+                    runner.X = world.FinishX;
+                    runner.Y = world.FinishGroundY;
+                    Assert.IsTrue(world.Won);
+                    world.Fighters[1].Health = 1;
+                    Assert.IsFalse(world.Won);
+                }
+            }
+            finally { RectangleArena.TwoPlayers = previous; }
+        }
+
+        [UnityTest]
         public IEnumerator CombatLabelsAndResultFit()
         {
             yield return SceneManager.LoadSceneAsync(MainScene);
@@ -190,7 +232,7 @@ namespace WelpTimeToDie.Tests
             Canvas.ForceUpdateCanvases();
             foreach (string message in new[] {
                 "You defeated the Boss Mage and cleared the run.",
-                "You defeated the training golem together!",
+                "You defeated the golem.",
                 "Both golems fell. You finished with 17.25 HP.",
                 "You fell before completing the run."
             })

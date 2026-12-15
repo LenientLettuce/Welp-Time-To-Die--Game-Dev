@@ -110,18 +110,12 @@ namespace WelpTimeToDie.RectanglePrototype
                 ActiveIndex = PartnerIndex;
         }
         public bool Lost => !Fighters[0].IsAlive && (PartnerIndex < 0 || !Fighters[PartnerIndex].IsAlive);
-        public bool Won
-        {
-            get
-            {
-                if (IsPractice || Lost) return false;
-                if (HasFinishPoint && !ReachedExit(Fighters[0]) &&
-                    (PartnerIndex < 0 || !ReachedExit(Fighters[PartnerIndex]))) return false;
-                for (int i = 1; i < Fighters.Count; i++)
-                    if (!Fighters[i].IsPlayer && Fighters[i].IsAlive && (!HasFinishPoint || Fighters[i].IsGolem)) return false;
-                return true;
-            }
-        }
+        private bool EnemiesDefeated => !GoblinsPending &&
+            !Fighters.Exists(fighter => !fighter.IsPlayer && fighter.IsAlive);
+        internal bool ExitLocked => HasFinishPoint && !EnemiesDefeated;
+        private bool AtExit => ReachedExit(Fighters[0]) ||
+            (PartnerIndex >= 0 && ReachedExit(Fighters[PartnerIndex]));
+        public bool Won => !IsPractice && !Lost && EnemiesDefeated && (!HasFinishPoint || AtExit);
         private bool ReachedExit(RectangleFighter fighter) => fighter.IsAlive &&
             fighter.X >= FinishX - 0.05f && fighter.Y <= FinishGroundY + 2 &&
             fighter.Y + fighter.BodyHeight >= FinishGroundY;

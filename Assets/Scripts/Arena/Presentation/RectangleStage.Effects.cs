@@ -460,6 +460,13 @@ namespace WelpTimeToDie.RectanglePrototype
             if (!world.HasFinishPoint) return;
             float x = world.FinishX;
             float y = world.FinishGroundY + 1;
+            if (world.ExitLocked)
+            {
+                Box(x, y, 0.55f, 1.95f, new Color32(92, 26, 47, 255));
+                for (int i = -1; i <= 1; i++)
+                    Box(x, y + i * 0.62f, 0.72f, 0.15f, new Color32(255, 116, 99, 255));
+                return;
+            }
             for (int i = 5; i >= 1; i--)
                 Box(x, y, 0.55f + i * 0.17f, 1.95f + i * 0.17f, new Color(0.10f, 0.52f, 1f, 0.075f));
             Box(x, y, 0.55f, 1.95f, new Color(0.25f, 0.72f, 1f, 0.85f));

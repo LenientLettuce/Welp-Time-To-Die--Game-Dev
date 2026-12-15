@@ -55,8 +55,12 @@ namespace WelpTimeToDie.RectanglePrototype
                 return world.Fighters.Exists(f => f.IsGolem && f.IsAlive)
                     ? "Defeat the Boss Mage and summoned golems." : "Defeat the Boss Mage.";
             }
-            if (world.Fighters.Exists(f => f.IsGolem && f.IsAlive))
-                return "Defeat both golems, then reach the exit on the right.";
+            if (world.ExitLocked)
+            {
+                if (world.GoblinsPending && !world.Fighters.Exists(f => f.IsGolem && f.IsAlive))
+                    return "Find the goblins in the tunnel or at the exit.";
+                return "Exit locked. Defeat all golems and goblins.";
+            }
             return "Reach the blue exit on the right.";
         }
 
@@ -208,7 +212,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 ? "You fell before completing the run."
                 : world.IsFinal ? "You defeated the Boss Mage and cleared the run."
                 : world.HasFinishPoint ? "You reached the exit."
-                : tutorial ? "You defeated the training golem together!"
+                : tutorial ? "You defeated the golem."
                 : $"Both golems fell. You finished with {world.Player.Health} HP.";
             hud.Rematch.Select();
         }

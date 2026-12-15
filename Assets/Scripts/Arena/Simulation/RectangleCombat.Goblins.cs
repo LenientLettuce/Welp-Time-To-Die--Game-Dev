@@ -17,6 +17,8 @@ namespace WelpTimeToDie.RectanglePrototype
         private Queue<(int DueFrame, float X)> shieldFollowTargets;
 
         internal bool HasFinishPoint { get; private set; }
+        // Both golems and any partner occupy fixed slots before the trio is added.
+        internal bool GoblinsPending => HasFinishPoint && Fighters.Count == ShieldIndex;
         internal float FinishX => RightLimit(Player);
         internal float FinishGroundY => Terrain.Surface(FinishX);
 
@@ -78,20 +80,41 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private bool TrySpawnGoblins()
         {
-            if (goblinTunnel < 0 || Fighters.Count != ShieldIndex || Lost || Won) return false;
-            var explorer = Fighters.Find(fighter => fighter.IsPlayer && fighter.IsAlive && Terrain.CanReveal(goblinTunnel, fighter));
-            if (explorer == null) return false;
+            if (!GoblinsPending || Lost) return false;
+            var explorer = goblinTunnel < 0 ? null : Fighters.Find(fighter =>
+                fighter.IsPlayer && fighter.IsAlive && Terrain.CanReveal(goblinTunnel, fighter));
+            if (explorer == null && !AtExit) return false;
 
-            int towardPlayer = explorer.X < Terrain.TunnelMidpoint(goblinTunnel) ? -1 : 1;
-            var (shield, spear, axe) = GoblinTrio(towardPlayer);
-            if (!Terrain.TryPlaceGoblinTrio(goblinTunnel, towardPlayer, shield, spear, axe)) return false;
-
-            Fighters.Add(shield);
-            Fighters.Add(spear);
-            Fighters.Add(axe);
+            int facing = explorer != null && explorer.X < Terrain.TunnelMidpoint(goblinTunnel) ? -1 : 1;
+            var (shield, spear, axe) = GoblinTrio(facing);
+            if (explorer != null && Terrain.TryPlaceGoblinTrio(goblinTunnel, facing, shield, spear, axe))
+            {
+                Fighters.Add(shield);
+                Fighters.Add(spear);
+                Fighters.Add(axe);
+                LastEvent = "A goblin trio emerges in the secret corridor.";
+            }
+            else
+            {
+                // Bypassing the tunnel (or a map without a usable tunnel) must still be winnable.
+                if (!AtExit) return false;
+                PlaceExitGuard(shield, 4);
+                PlaceExitGuard(spear, 6);
+                PlaceExitGuard(axe, 8);
+                LastEvent = "Three goblins guard the exit.";
+            }
             shieldFollowTarget = shield.X;
-            LastEvent = "A goblin trio emerges in the secret corridor.";
             return true;
+        }
+
+        private void PlaceExitGuard(RectangleFighter guard, float distance)
+        {
+            float x = FinishX - distance;
+            var spawn = Terrain.GroundedSpawn(x, Terrain.Surface(x), guard, Fighters, Fighters.Count);
+            guard.X = spawn.x;
+            guard.Y = spawn.y;
+            guard.Facing = 1;
+            Fighters.Add(guard);
         }
 
         private static (RectangleFighter, RectangleFighter, RectangleFighter) GoblinTrio(int facing) =>
