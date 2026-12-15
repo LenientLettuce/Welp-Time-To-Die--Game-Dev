@@ -152,6 +152,28 @@ namespace WelpTimeToDie.RectanglePrototype
         private bool IsSolid(int column, int row) =>
             map.IsSolid(column, row) && !State.IsRemoved(new Vector3Int(column, row));
 
+        internal Vector2 GroundWaveTip(Vector2 start, float destinationX)
+        {
+            destinationX = Mathf.Clamp(destinationX, MinX + Skin, MaxX - Skin);
+            int current = Mathf.FloorToInt((start.x - origin.x) / cellSize.x);
+            int destination = Mathf.FloorToInt((destinationX - origin.x) / cellSize.x);
+            int row = Mathf.FloorToInt((start.y - origin.y - 0.04f) / cellSize.y);
+            int direction = Math.Sign(destination - current);
+            while (current != destination)
+            {
+                int next = current + direction;
+                if (IsSolid(next, row + 1) && !IsSolid(next, row + 2)) row++;
+                else if (!IsSolid(next, row) && IsSolid(next, row - 1)) row--;
+                else if (!IsSolid(next, row) || IsSolid(next, row + 1))
+                {
+                    float edge = origin.x + (direction > 0 ? next : current) * cellSize.x;
+                    return new Vector2(edge - direction * Skin, origin.y + (row + 1) * cellSize.y + Skin);
+                }
+                current = next;
+            }
+            return new Vector2(destinationX, origin.y + (row + 1) * cellSize.y + Skin);
+        }
+
         public float Surface(float x, float halfWidth = RectangleFighter.BaseHalfWidth)
         {
             int left = Mathf.FloorToInt((x - halfWidth - origin.x) / cellSize.x);
@@ -159,6 +181,85 @@ namespace WelpTimeToDie.RectanglePrototype
             int height = 0;
             for (int c = left; c <= right; c++) height = Math.Max(height, map.GetColumnHeight(c));
             return origin.y + height * cellSize.y + Skin;
+        }
+
+        internal Vector2 GroundedSpawn(float preferredX, float? preferredY, RectangleFighter fighter,
+            System.Collections.Generic.IReadOnlyList<RectangleFighter> occupied = null, int occupiedCount = 0)
+        {
+            float left = MinX + fighter.HalfWidth;
+            float right = MaxX - fighter.HalfWidth;
+            float start = Mathf.Clamp(preferredX, left, right);
+            float stride = cellSize.x * 0.5f;
+            float closest = float.PositiveInfinity;
+            var result = new Vector2(start, Surface(start, fighter.HalfWidth));
+            for (int i = 0; i <= map.Width * 2; i++)
+            {
+                float distance = i * stride;
+                if (distance > closest) break;
+                if (start + distance <= right) CheckColumn(start + distance);
+                if (i > 0 && start - distance >= left) CheckColumn(start - distance);
+            }
+            return result;
+
+            void CheckColumn(float x)
+            {
+                int column = Mathf.FloorToInt((x - MinX) / cellSize.x);
+                for (int row = map.GetColumnHeight(column) - 1; row >= 0; row--)
+                {
+                    if (!IsSolid(column, row) || IsSolid(column, row + 1)) continue;
+                    float y = MinY + (row + 1) * cellSize.y + Skin;
+                    float score = Mathf.Abs(x - start) + (preferredY.HasValue ? Mathf.Abs(y - preferredY.Value) : 0);
+                    if (score < closest && Fits(x, y, fighter) &&
+                        !SpawnOverlaps(x, y, fighter, occupied, occupiedCount) && !OverlapsOpenPit(x, y, fighter))
+                    {
+                        result = new Vector2(x, y);
+                        closest = score;
+                    }
+                    // Procedurally placed actors use the exterior surface. An authored entrance
+                    // can choose a lower floor if it has headroom to actually stand there.
+                    if (!preferredY.HasValue) break;
+                }
+            }
+        }
+
+        private static bool SpawnOverlaps(float x, float y, RectangleFighter fighter,
+            System.Collections.Generic.IReadOnlyList<RectangleFighter> occupied, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var other = occupied[i];
+                if (Mathf.Abs(x - other.X) < fighter.HalfWidth + other.HalfWidth + 0.18f &&
+                    y < other.Y + other.BodyHeight && other.Y < y + fighter.BodyHeight)
+                    return true;
+            }
+            return false;
+        }
+
+        private bool OverlapsOpenPit(float x, float y, RectangleFighter fighter)
+        {
+            for (int i = 0; i < State.Features.Count; i++)
+            {
+                Rect spikes = State.Features[i].PitSpikes;
+                if (spikes.width > 0 && State.IsOpen(i) &&
+                    x + fighter.HalfWidth > MinX + spikes.xMin * cellSize.x &&
+                    x - fighter.HalfWidth < MinX + spikes.xMax * cellSize.x &&
+                    y <= MinY + spikes.yMax * cellSize.y && y + fighter.BodyHeight > MinY + spikes.yMin * cellSize.y)
+                    return true;
+            }
+            return false;
+        }
+
+        internal bool Fits(Rect bounds)
+        {
+            if (bounds.xMin < MinX || bounds.xMax > MaxX || bounds.yMin < MinY || bounds.yMax > MaxY) return false;
+            int left = Mathf.FloorToInt((bounds.xMin - origin.x + Skin) / cellSize.x);
+            int right = Mathf.FloorToInt((bounds.xMax - origin.x - Skin) / cellSize.x);
+            int bottom = Mathf.FloorToInt((bounds.yMin - origin.y + Skin) / cellSize.y);
+            int top = Mathf.FloorToInt((bounds.yMax - origin.y - Skin) / cellSize.y);
+            for (int x = left; x <= right; x++)
+                for (int y = bottom; y <= top; y++)
+                    if (IsSolid(x, y)) return false;
+            return true;
         }
 
         public bool Fits(float x, float y, RectangleFighter fighter = null)
@@ -184,10 +285,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.VelocityY, revealDistance);
         }
 
-        public bool Move(RectangleFighter fighter, float dx, float dy, bool allowStep)
+        public bool Move(RectangleFighter fighter, float dx, float dy, bool allowStep, bool evaluateFeatures = true)
         {
-            Evaluate(fighter);
-            if (HitPitSpikes(fighter)) return true;
+            if (evaluateFeatures)
+            {
+                Evaluate(fighter);
+                if (HitPitSpikes(fighter)) return true;
+            }
             float halfWidth = fighter.HalfWidth;
             bool grounded = !Fits(fighter.X, fighter.Y - 0.035f, fighter) && fighter.VelocityY <= 0;
             int steps = Math.Max(1, Mathf.CeilToInt(Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) / 0.08f));
@@ -235,8 +339,11 @@ namespace WelpTimeToDie.RectanglePrototype
                     fighter.VelocityY = 0;
                     stepY = 0;
                 }
-                Evaluate(fighter);
-                if (HitPitSpikes(fighter)) return true;
+                if (evaluateFeatures)
+                {
+                    Evaluate(fighter);
+                    if (HitPitSpikes(fighter)) return true;
+                }
             }
             fighter.TerrainGrounded = !Fits(fighter.X, fighter.Y - 0.035f, fighter) && fighter.VelocityY <= 0;
             return false;

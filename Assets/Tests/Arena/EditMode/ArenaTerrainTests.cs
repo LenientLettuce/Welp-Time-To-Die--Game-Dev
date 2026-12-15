@@ -109,8 +109,8 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             world.Fighters[1].Y = 2.002f;
             world.Fighters[1].Stun = 20;
             Assert.That(world.CanTargetSpell(0, 1), Is.False);
-            var plan = RectanglePlan.Create(world, CombatMove.Dash, 1);
-            var player = plan.Frames[5].Player;
+            var plan = RectanglePlan.Create(world, CombatMove.Backstep, 1);
+            var player = plan.Frames[4].Player;
             Assert.That(player.X, Is.InRange(3.5f, 3.56f));
             Assert.That(world.Terrain.Fits(player.X, player.Y, player), Is.True);
         }

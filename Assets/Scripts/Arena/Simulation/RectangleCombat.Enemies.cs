@@ -6,31 +6,55 @@ namespace WelpTimeToDie.RectanglePrototype
 {
     public sealed partial class RectangleCombat
     {
-        private void AimLaserAtPlayer(RectangleFighter fighter)
+        private void AimLaserAtTarget(RectangleFighter fighter)
         {
-            Vector2 offset = CorePosition(Player) - CorePosition(fighter);
+            if (!IsTargetablePlayer(fighter.AttackTarget)) return;
+            Vector2 offset = CorePosition(Fighters[fighter.AttackTarget]) - CorePosition(fighter);
             SetAim(fighter, offset.x, offset.y);
         }
+
+        private int EnemyTarget(int enemyIndex)
+        {
+            var enemy = Fighters[enemyIndex];
+            if (enemy.TauntedUntil > Frame && IsTargetablePlayer(enemy.TauntedBy)) return enemy.TauntedBy;
+            if (HasLivingPartner && IsTargetablePlayer(0) && IsTargetablePlayer(PartnerIndex))
+            {
+                Vector2 center = CorePosition(enemy);
+                float first = (CorePosition(Fighters[0]) - center).sqrMagnitude;
+                float second = (CorePosition(Fighters[PartnerIndex]) - center).sqrMagnitude;
+                return first <= second ? 0 : PartnerIndex;
+            }
+            if (IsTargetablePlayer(ActiveIndex)) return ActiveIndex;
+            int teammate = ActiveIndex == 0 ? PartnerIndex : 0;
+            return IsTargetablePlayer(teammate) ? teammate : -1;
+        }
+
+        private bool IsTargetablePlayer(int index) =>
+            index >= 0 && index < Fighters.Count && Fighters[index].IsAlive && !Fighters[index].IsHidden;
 
         public void PlanEnemies()
         {
             if (Finished) return;
             bool golemPair = Fighters.Count >= 3 && Fighters[1].IsGolem && Fighters[2].IsGolem &&
                 Fighters[1].IsAlive && Fighters[2].IsAlive && !Fighters[1].Charmed && !Fighters[2].Charmed;
-            if (golemPair) PlanGolemPair();
+            golemPair = golemPair && EnemyTarget(1) >= 0 && EnemyTarget(1) == EnemyTarget(2);
+            if (golemPair) PlanGolemPair(Fighters[EnemyTarget(1)]);
             for (int i = 1; i < Fighters.Count; i++)
             {
                 var enemy = Fighters[i];
                 if (enemy.IsPlayer || !enemy.IsReady) continue;
                 if (enemy.Charmed) { PlanCharmedFighter(i); continue; }
                 if (enemy.Goblin != GoblinRole.None || (golemPair && i <= 2)) continue;
-                float dx = Player.X - enemy.X;
+                int target = EnemyTarget(i);
+                if (target < 0) continue;
+                var player = Fighters[target];
+                float dx = player.X - enemy.X;
                 if (TacticalEnemies)
                 {
-                    Start(i, ChooseEnemyMove(i, dx), dx, 0);
+                    Start(i, ChooseEnemyMove(i, dx, player), dx, 0);
                     continue;
                 }
-                CombatMove ranged = ChooseGolemRangedMove(i);
+                CombatMove ranged = ChooseGolemRangedMove(i, player);
                 if (ranged != CombatMove.None)
                 {
                     Start(i, ranged, dx, 0);
@@ -40,65 +64,65 @@ namespace WelpTimeToDie.RectanglePrototype
                     : enemy.Cooldowns[(int)CombatMove.Heavy] == 0 ? CombatMove.Heavy
                     : enemy.Cooldowns[(int)CombatMove.Punch] == 0 ? CombatMove.Punch : CombatMove.Wait;
                 if (Terrain != null && enemy.IsGrounded && enemy.Cooldowns[(int)CombatMove.Jump] == 0 &&
-                    (Player.Y > enemy.Y + 1.2f || !Terrain.Fits(enemy.X + Math.Sign(dx) * 0.65f, enemy.Y + 1.01f, enemy)))
+                    (player.Y > enemy.Y + 1.2f || !Terrain.Fits(enemy.X + Math.Sign(dx) * 0.65f, enemy.Y + 1.01f, enemy)))
                     move = CombatMove.Jump;
                 Start(i, move, dx, 0);
             }
             PlanGoblins();
         }
 
-        private void PlanGolemPair()
+        private void PlanGolemPair(RectangleFighter player)
         {
             // Let the farther golem cover the approach while the closer one keeps the player busy.
-            int near = Math.Abs(Player.X - Fighters[1].X) <= Math.Abs(Player.X - Fighters[2].X) ? 1 : 2;
+            int near = Math.Abs(player.X - Fighters[1].X) <= Math.Abs(player.X - Fighters[2].X) ? 1 : 2;
             int far = 3 - near;
             var partner = Fighters[near];
             if (!IsGolemRangedMove(partner.Move) && !IsGolemRangedMove(Fighters[far].Move) &&
-                partner.Stun == 0 && Math.Abs(Player.X - partner.X) <= 6f)
+                partner.Stun == 0 && Math.Abs(player.X - partner.X) <= 6f)
             {
-                var ranged = ChooseGolemRangedMove(far);
+                var ranged = ChooseGolemRangedMove(far, player);
                 if (ranged != CombatMove.None)
-                    Start(far, ranged, Player.X - Fighters[far].X, 0);
+                    Start(far, ranged, player.X - Fighters[far].X, 0);
             }
 
-            PlanGolemPressure(near, far);
-            PlanGolemPressure(far, near);
+            PlanGolemPressure(near, far, player);
+            PlanGolemPressure(far, near, player);
         }
 
-        private void PlanGolemPressure(int index, int partnerIndex)
+        private void PlanGolemPressure(int index, int partnerIndex, RectangleFighter player)
         {
             var golem = Fighters[index];
             if (!golem.IsReady) return;
             var partner = Fighters[partnerIndex];
-            float dx = Player.X - golem.X;
+            float dx = player.X - golem.X;
             int facing = dx < 0 ? -1 : 1;
             float distance = Math.Abs(dx);
-            float partnerDistance = (Player.X - partner.X) * facing;
-            bool clear = Terrain == null || Terrain.ClearStrike(golem, Player);
+            float partnerDistance = (player.X - partner.X) * facing;
+            bool clear = Terrain == null || Terrain.ClearStrike(golem, player);
 
             // If the player gets past both golems, the trailing golem tries to leap across and restore the flank.
             if (partnerDistance > 0 && partnerDistance < distance && distance <= 5f &&
                 !IsGolemRangedMove(partner.Move) && CanStart(index, CombatMove.Jump) &&
-                (facing > 0 ? RightLimit(golem) - Player.X : Player.X - LeftLimit(golem)) > BodySpacing &&
+                (facing > 0 ? RightLimit(golem) - player.X : player.X - LeftLimit(golem)) > BodySpacing &&
                 (Terrain == null || Terrain.Fits(golem.X + facing * 0.65f, golem.Y + golem.BodyHeight, golem)))
             {
                 Start(index, CombatMove.Jump, dx, 0);
                 return;
             }
 
-            if (clear && OverlapHeight(golem, Player, 0.2f))
+            if (clear && OverlapHeight(golem, player, 0.2f))
             {
-                if (distance < Spec(golem, CombatMove.Punch).Reach + golem.HalfWidth + Player.HalfWidth &&
+                if (distance < Spec(golem, CombatMove.Punch).Reach + golem.HalfWidth + player.HalfWidth &&
                     (partner.Move != CombatMove.Punch || golem.Cooldowns[(int)CombatMove.Kick] > 0) &&
                     Start(index, CombatMove.Punch, dx, 0)) return;
-                if (distance < Spec(golem, CombatMove.Kick).Reach + golem.HalfWidth + Player.HalfWidth &&
+                if (distance < Spec(golem, CombatMove.Kick).Reach + golem.HalfWidth + player.HalfWidth &&
                     Start(index, CombatMove.Kick, dx, 0)) return;
                 if (distance < 6f && distance >= 4f && golem.IsGrounded && !IsGolemRangedMove(partner.Move) &&
                     Start(index, CombatMove.DashKick, dx, 0)) return;
             }
 
             if (Terrain != null && CanStart(index, CombatMove.Jump) && Terrain.Fits(golem.X, golem.Y + 0.5f, golem) &&
-                ((Player.IsGrounded && Player.Y > golem.Y + 1.2f) ||
+                ((player.IsGrounded && player.Y > golem.Y + 1.2f) ||
                     !Terrain.Fits(golem.X + facing * 0.65f, golem.Y + 1.01f, golem)))
             {
                 Start(index, CombatMove.Jump, dx, 0);
@@ -108,13 +132,13 @@ namespace WelpTimeToDie.RectanglePrototype
             Start(index, distance > 2.4f || !clear ? CombatMove.Move : CombatMove.Wait, dx, 0);
         }
 
-        private CombatMove ChooseGolemRangedMove(int index)
+        private CombatMove ChooseGolemRangedMove(int index, RectangleFighter player)
         {
             var enemy = Fighters[index];
             if (!enemy.IsGolem) return CombatMove.None;
-            Vector2 core = CorePosition(enemy), target = CorePosition(Player);
+            Vector2 core = CorePosition(enemy), target = CorePosition(player);
             float distance = Vector2.Distance(core, target);
-            if (Math.Abs(core.x - target.x) <= 3.1f && OverlapHeight(enemy, Player, 0.2f))
+            if (Math.Abs(core.x - target.x) <= 3.1f && OverlapHeight(enemy, player, 0.2f))
                 return CombatMove.None;
             if (distance <= LaserRange(enemy) && CanStart(index, CombatMove.CoreLaser) &&
                 (Terrain == null || Terrain.ClipBeam(core, target) == target))
@@ -123,32 +147,32 @@ namespace WelpTimeToDie.RectanglePrototype
                 ? CombatMove.RaiseRock : CombatMove.None;
         }
 
-        private CombatMove ChooseEnemyMove(int index, float dx)
+        private CombatMove ChooseEnemyMove(int index, float dx, RectangleFighter player)
         {
             var enemy = Fighters[index];
             float distance = Math.Abs(dx);
             int facing = dx < 0 ? -1 : 1;
-            bool clearStrike = Terrain == null || Terrain.ClearStrike(enemy, Player);
-            bool inHeight = OverlapHeight(Player, enemy, 0.2f);
-            float reachPadding = Player.HalfWidth + enemy.HalfWidth;
-            var playerMove = Spec(Player, Player.Move);
-            int untilHit = playerMove.Startup - Player.Elapsed;
+            bool clearStrike = Terrain == null || Terrain.ClearStrike(enemy, player);
+            bool inHeight = OverlapHeight(player, enemy, 0.2f);
+            float reachPadding = player.HalfWidth + enemy.HalfWidth;
+            var playerMove = Spec(player, player.Move);
+            int untilHit = playerMove.Startup - player.Elapsed;
             bool underThreat = inHeight && clearStrike && playerMove.Damage > 0 && !playerMove.Projectile
-                && Player.Facing == -facing && untilHit > -playerMove.Active && untilHit <= 5
-                && (Player.HitTargets & (1 << index)) == 0
-                && distance < playerMove.Reach + reachPadding + (Player.Move == CombatMove.DashKick ? 1.5f : 0);
+                && player.Facing == -facing && untilHit > -playerMove.Active && untilHit <= 5
+                && (player.HitTargets & (1 << index)) == 0
+                && distance < playerMove.Reach + reachPadding + (player.Move == CombatMove.DashKick ? 1.5f : 0);
             if (underThreat && CanStart(index, CombatMove.Block))
                 return CombatMove.Block;
 
-            CombatMove ranged = ChooseGolemRangedMove(index);
+            CombatMove ranged = ChooseGolemRangedMove(index, player);
             if (ranged != CombatMove.None) return ranged;
 
             if (clearStrike && inHeight)
             {
                 var heavy = Spec(enemy, CombatMove.Heavy);
-                bool recovering = playerMove.Damage > 0 && Player.Elapsed >= playerMove.Startup + playerMove.Active;
+                bool recovering = playerMove.Damage > 0 && player.Elapsed >= playerMove.Startup + playerMove.Active;
                 if (distance < heavy.Reach + reachPadding && CanStart(index, CombatMove.Heavy)
-                    && (Player.Move == CombatMove.Block || (recovering && Player.Remaining >= heavy.Startup - 1)))
+                    && (player.Move == CombatMove.Block || (recovering && player.Remaining >= heavy.Startup - 1)))
                     return CombatMove.Heavy;
 
                 if (distance < 2.6f && CanStart(index, CombatMove.Punch)) return CombatMove.Punch;
@@ -159,7 +183,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
 
             if (Terrain != null && CanStart(index, CombatMove.Jump) && Terrain.Fits(enemy.X, enemy.Y + 0.5f, enemy)
-                && ((Player.IsGrounded && Player.Y > enemy.Y + 1.2f)
+                && ((player.IsGrounded && player.Y > enemy.Y + 1.2f)
                     || !Terrain.Fits(enemy.X + facing * 0.65f, enemy.Y + 1.01f, enemy)))
                 return CombatMove.Jump;
 
@@ -170,11 +194,15 @@ namespace WelpTimeToDie.RectanglePrototype
         private float LaserRange(RectangleFighter fighter) =>
             Spec(fighter, CombatMove.CoreLaser).Reach * (Terrain?.BlockWidth ?? 1);
 
-        internal Vector2 LaserEnd(RectangleFighter fighter)
+        internal Vector2 LaserEnd(RectangleFighter fighter) => LaserEnd(fighter, out _);
+
+        private Vector2 LaserEnd(RectangleFighter fighter, out int shield)
         {
             Vector2 start = CorePosition(fighter);
             Vector2 end = start + new Vector2(fighter.AimX, fighter.AimY) * LaserRange(fighter);
-            return Terrain?.ClipBeam(start, end) ?? end;
+            end = Terrain?.ClipBeam(start, end) ?? end;
+            shield = ShieldAt(start, end, out float entry);
+            return Vector2.Lerp(start, end, entry);
         }
 
         private void StepGolemRangedAttack(int index, MoveSpec spec, List<Hit> hits)
@@ -190,8 +218,18 @@ namespace WelpTimeToDie.RectanglePrototype
 
             Rect spike = attacker.RockSpike;
             Vector2 start = CorePosition(attacker);
-            Vector2 end = raisingRock ? start : LaserEnd(attacker);
-            var player = Player;
+            int shield = -1;
+            Vector2 end = raisingRock ? start : LaserEnd(attacker, out shield);
+            if (raisingRock)
+                shield = Fighters.FindIndex(owner => ShieldActive(owner) && owner.MiniShieldBounds.Overlaps(spike));
+            if (shield >= 0 && (attacker.ShieldHitTargets & (1 << shield)) == 0)
+            {
+                attacker.ShieldHitTargets |= 1 << shield;
+                hits.Add(new Hit { Attacker = index, Target = shield, Spec = spec, MiniShield = true, Magical = true });
+            }
+            int targetIndex = attacker.AttackTarget;
+            if (!IsTargetablePlayer(targetIndex)) return;
+            var player = Fighters[targetIndex];
             float left = player.X - player.HalfWidth, right = player.X + player.HalfWidth;
             float top = player.Y + player.BodyHeight;
             bool hit = raisingRock
@@ -199,9 +237,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 : end != start && SegmentHitsBox(start.x, start.y, end.x, end.y, left, player.Y, right, top);
             if (!hit) return;
 
-            attacker.HitTargets |= 1 << ActiveIndex;
+            attacker.HitTargets |= 1 << targetIndex;
             float direction = raisingRock ? (player.X < spike.center.x ? -1 : 1) : attacker.Facing;
-            hits.Add(new Hit { Attacker = index, Target = ActiveIndex, Spec = spec, Direction = direction });
+            hits.Add(new Hit { Attacker = index, Target = targetIndex, Spec = spec, Direction = direction, Magical = true });
         }
     }
 }

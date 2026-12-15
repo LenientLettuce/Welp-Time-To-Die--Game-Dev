@@ -14,6 +14,8 @@ namespace WelpTimeToDie.RectanglePrototype
             var enemyMove = RectangleCombat.Spec(enemy, enemy.Move);
             int untilStrike = enemyMove.Startup - enemy.Elapsed;
             return !enemy.IsAlive ? "Defeated" : enemy.Charmed ? $"Charmed · {enemy.CharmedUntil - world.Frame}f"
+                : enemy.TauntedUntil > world.Frame && enemy.TauntedBy >= 0 && world.Fighters[enemy.TauntedBy].IsAlive
+                    ? $"Taunted by {world.Fighters[enemy.TauntedBy].Name} · {enemy.TauntedUntil - world.Frame}f"
                 : enemy.Stun > 0 ? $"Stunned · {enemy.Stun}f"
                 : enemy.Move == CombatMove.None ? "Ready"
                 : untilStrike > 0 ? $"{enemyMove.Name} · hits in {untilStrike}f"
@@ -31,8 +33,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (target.IsPlayer || !target.IsAlive) continue;
                 if (target.Charmed) charmed = true;
                 if (world.CanTargetSpell(world.ActiveIndex, i))
-                    return action.Move == CombatMove.Charm ? "Left-click an enemy to charm"
-                        : $"{action.AssignedMissiles}/3 missiles · left-click + / right-click −";
+                    return action.Move == CombatMove.Charm ? "Click a reticle to charm that enemy"
+                        : $"{action.AssignedMissiles}/3 missiles · click to add · right-click to remove";
             }
             return charmed ? "Charmed allies cannot be targeted. Choose another move."
                 : "No enemy in sight. Move for a clear shot.";
@@ -40,16 +42,14 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void Render()
         {
-            hud.ShowFighters(world, EnemyIntent);
+            hud.ShowFighters(world, EnemyIntent, lockedOrder?.FighterIndex ?? -1, playing);
             RenderResult();
             bool choosing = Choosing;
-            hud.Barbarian.interactable = hud.Wizard.interactable = false;
-            ArenaHud.Label(hud.Barbarian, $"{world.Player.Name}  /  {world.Player.Class}");
-            ArenaHud.Label(hud.Wizard, playing ? "Resolving" : world.ActiveIndex == 0 ? "A / D aim   S go" : "J / L aim   K go");
-            ArenaHud.Selected(hud.Barbarian, world.Player.Class == FighterClass.Barbarian);
-            ArenaHud.Selected(hud.Wizard, world.Player.IsWizardPlayer);
+            hud.ShortcutHint.text = playing ? "" : world.ActiveIndex == 0 ? "A / D Aim     S Confirm" : "J / L Aim     K Confirm";
             RenderMoveButtons(choosing);
-            ArenaHud.Label(hud.Go, world.Player.Name + "  " + (paused ? "Resume >" : !world.Player.IsReady && !world.Finished ? "Continue >" : "Execute move >"));
+            string command = playing && paused ? "Resume >" : !world.Player.IsReady && !world.Finished ? "Continue >"
+                : WaitingForPartner ? "Lock move >" : lockedOrder.HasValue ? "Execute both >" : "Execute move >";
+            ArenaHud.Label(hud.Go, world.Player.Name + "  " + command);
             hud.Go.interactable = playing ? paused : plan != null;
             ArenaHud.Label(hud.Pause, paused ? "Resume" : "Pause");
             hud.Pause.interactable = playing;
@@ -60,8 +60,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 : plan != null && plan.PartnerDamage > 0 ? plan.Summary
                 : choosing && action.TargetsEnemies && world.CanStart(world.ActiveIndex, action.Move)
                     ? SpellHint()
-                : choosing && plan == null ? "Choose an available move" : string.Empty;
-            hud.AimLeft.interactable = hud.AimRight.interactable = choosing && !action.TargetsEnemies && !IsArcanePush && action.Move != CombatMove.FlyUp;
+                : choosing && action.Move == CombatMove.MiniShield && plan == null ? "Aim at an open spot to place Mini Shield."
+                : choosing && action.Move == CombatMove.Hide && plan == null && !world.Player.IsHidden
+                    ? "Move out of enemy sight cones to Hide."
+                : choosing && plan == null ? "Choose an available move" : lockedOrder is { } first
+                    ? $"{world.Fighters[first.FighterIndex].Name} locked in {RectangleCombat.Spec(world.Fighters[first.FighterIndex], first.Move).Name}."
+                    : world.Player.IsHidden ? "Hidden" : string.Empty;
+            hud.AimLeft.interactable = hud.AimRight.interactable = choosing && !action.TargetsEnemies && !IsArcanePush;
             RenderBlockControls(choosing);
             float facing = RenderMovementControls(choosing);
             hud.FrameCount.text = $"Frame {world.Frame} / {RectangleCombat.FramesPerSecond} Hz combat";
@@ -82,7 +87,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 renderedTerrain = world.Terrain.State;
                 preview.InvalidateTerrain();
             }
-            stage.Draw(world, choosing && !action.TargetsEnemies && !IsArcanePush && action.Move != CombatMove.FlyUp ? facing : 0,
+            var visualWorld = playing && playbackIndex == 0 ? activePlan.Opening : world;
+            stage.Draw(visualWorld, choosing && !action.TargetsEnemies && !IsArcanePush ? facing : 0,
                 nextVisual, Mathf.Clamp01((float)playbackTime * RectangleStage.PlaybackRate));
             if ((playing || plan == null) && preview.Visible) preview.Hide(stage, terrain);
         }
@@ -91,12 +97,9 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             foreach (var pair in hud.Moves)
             {
-                bool wizardMove = pair.Key == CombatMove.Special || pair.Key == CombatMove.MagicHit ||
-                    pair.Key == CombatMove.Charm || pair.Key == CombatMove.FlyUp;
-                bool meleeMove = pair.Key == CombatMove.Punch || pair.Key == CombatMove.Uppercut ||
-                    pair.Key == CombatMove.Kick || pair.Key == CombatMove.DashKick ||
-                    pair.Key == CombatMove.Sweep || pair.Key == CombatMove.Heavy;
-                pair.Value.gameObject.SetActive(wizardMove ? world.Player.IsWizardPlayer : !meleeMove || !world.Player.IsWizardPlayer);
+                var player = world.Player;
+                bool visible = RectangleCombat.HasClassMove(player, pair.Key);
+                pair.Value.gameObject.SetActive(visible);
                 var move = RectangleCombat.Spec(world.Player, pair.Key);
                 int recharge = world.Player.Cooldowns[(int)pair.Key];
                 int duration = pair.Key == CombatMove.Block && !world.Player.IsWizardPlayer
@@ -113,17 +116,19 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void RenderBlockControls(bool choosing)
         {
-            bool showBlock = action.Move == CombatMove.Block && !world.Finished;
+            bool shield = action.Move == CombatMove.MiniShield;
+            bool showBlock = (action.Move == CombatMove.Block || shield) && !world.Finished;
             hud.Block.SetActive(showBlock);
-            hud.BlockDuration.gameObject.SetActive(!IsArcanePush);
+            hud.BlockDuration.gameObject.SetActive(!IsArcanePush && !shield);
+            hud.ShieldDuration.gameObject.SetActive(shield);
             hud.PushStrength.gameObject.SetActive(IsArcanePush);
-            hud.Recommendation.gameObject.SetActive(!IsArcanePush);
-            hud.BlockDuration.interactable = hud.PushStrength.interactable = choosing;
+            hud.Recommendation.gameObject.SetActive(!IsArcanePush && !shield);
+            hud.BlockDuration.interactable = hud.ShieldDuration.interactable = hud.PushStrength.interactable = choosing;
             if (showBlock)
             {
-                hud.BlockTitle.text = IsArcanePush ? "SHOCKWAVE STRENGTH" : "BLOCK DURATION";
-                int duration = (int)hud.BlockDuration.value;
-                hud.BlockReadout.text = IsArcanePush ? $"{hud.PushStrength.value:0}% strength"
+                hud.BlockTitle.text = shield ? "SHIELD LIFETIME" : IsArcanePush ? "SHOCKWAVE STRENGTH" : "BLOCK DURATION";
+                int duration = DefenseDuration;
+                hud.BlockReadout.text = shield ? $"{duration}f lifetime  ·  5 HP" : IsArcanePush ? $"{hud.PushStrength.value:0}% strength"
                     : $"{duration}f guard / {RectangleCombat.BlockRecharge(duration)}f recharge";
                 ArenaHud.Label(hud.Recommendation, action.RecommendedBlockFrames > 0 ? $"Use recommended {action.RecommendedBlockFrames}f"
                     : world.Player.Cooldowns[(int)CombatMove.Block] > 0 ? "Block is recharging" : "No blockable hit forecast");
@@ -134,7 +139,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private float RenderMovementControls(bool choosing)
         {
             hud.Movement.SetActive(UsesMovementAim && !world.Finished);
-            hud.Dial.Interactable = choosing && plan != null;
+            hud.Dial.Interactable = choosing && world.CanStart(world.ActiveIndex, action.Move);
             float facing = action.Direction;
             bool horizontalAim = true;
             if (UsesMovementAim)
@@ -145,7 +150,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 horizontalAim = Mathf.Abs(unit.y) < 0.01f;
                 int degrees = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(unit.y, unit.x) * Mathf.Rad2Deg, 360f)) % 360;
                 hud.MovementTitle.text = RectangleCombat.Spec(world.Player, action.Move).Name;
-                hud.MovementReadout.text = action.Move == CombatMove.FlyUp ? $"{Mathf.RoundToInt(aim.magnitude * 100f)}% lift"
+                hud.MovementReadout.text = action.Move == CombatMove.MiniShield
+                    ? $"{degrees}° / {RectangleCombat.ShieldDistance(aim.magnitude):0.0} range"
                     : $"{degrees}° / {Mathf.RoundToInt(aim.magnitude * 100f)}% power";
                 hud.Dial.SetAim(aim);
             }
@@ -170,7 +176,7 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.ResultTitle.color = world.Lost ? new Color32(255, 192, 117, 255) : new Color32(116, 228, 246, 255);
             hud.ResultDetails.text = world.Lost
                 ? "You fell before completing the run."
-                : world.HasFinishPoint ? $"You reached the exit with {world.Player.Health} HP."
+                : world.HasFinishPoint ? "You reached the exit."
                 : tutorial ? "You defeated the training golem together!"
                 : $"Both golems fell. You finished with {world.Player.Health} HP.";
             hud.Rematch.Select();

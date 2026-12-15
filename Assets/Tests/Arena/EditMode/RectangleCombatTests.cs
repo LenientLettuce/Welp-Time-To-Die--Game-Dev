@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 
 namespace WelpTimeToDie.RectanglePrototype.Tests
@@ -60,10 +61,10 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             int recommended = RectanglePlan.RecommendBlockDuration(live, 1);
             Assert.That(recommended, Is.EqualTo(14));
             var guarded = RectanglePlan.Create(live, CombatMove.Block, 1, 0, 1, recommended);
-            Assert.That(guarded.Frames[recommended - 1].Player.Health, Is.EqualTo(12.5f));
+            Assert.That(guarded.Frames[recommended - 1].Player.Health, Is.EqualTo(live.Player.MaxHealth - 1.5f));
             Assert.That(RectanglePlan.RecommendBlockDuration(live, -1), Is.Zero);
             Assert.That(live.Frame, Is.Zero);
-            Assert.That(live.Player.Health, Is.EqualTo(14));
+            Assert.That(live.Player.Health, Is.EqualTo(live.Player.MaxHealth));
         }
 
         [Test]
@@ -94,7 +95,7 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
                 Assert.That(world.SpikesActive, Is.False);
                 Assert.That(world.SpikesWarning, Is.False);
             }
-            Assert.That(world.Player.Health, Is.EqualTo(14));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth));
         }
 
         [Test]
@@ -156,21 +157,40 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             Assert.That(airborne.Fighters[1].Health, Is.EqualTo(7));
         }
 
-        [TestCase(-1)]
-        [TestCase(1)]
-        public void BackstepMovesOppositeAimAndKeepsFacing(int aim)
+        [TestCase(CombatMove.Sweep, false)]
+        [TestCase(CombatMove.Uppercut, true)]
+        public void AttackHeightDeterminesContactWithRaisedGroundedTarget(CombatMove move, bool hits)
         {
             var world = RectangleCombat.CreateBasic(FighterClass.Barbarian);
-            world.Fighters[1].X = 24;
-            world.Fighters[1].Move = CombatMove.None;
-            world.Fighters[1].Stun = 100;
-            float startX = world.Player.X;
-            Assert.That(world.Start(0, CombatMove.Backstep, aim, 0), Is.True);
-            Advance(world, 5);
-            Assert.That((world.Player.X - startX) * aim, Is.LessThan(-3));
-            Assert.That(world.Player.Facing, Is.EqualTo(aim));
-            Assert.That(world.CanStart(0, CombatMove.Backstep), Is.False);
-            Assert.That(world.Player.Cooldowns[(int)CombatMove.Backstep], Is.EqualTo(4));
+            var enemy = world.Fighters[1];
+            enemy.X = world.Player.X + 2f;
+            enemy.Y = world.Player.Y + 0.9f;
+            enemy.TerrainGrounded = true;
+            enemy.Stun = 100;
+
+            var plan = RectanglePlan.Create(world, move, 1);
+            Assert.That(world.Start(0, move, 1, 0), Is.True);
+            foreach (var frame in plan.Frames)
+            {
+                world.Step();
+                Assert.That(world.Player.HitTargets, Is.EqualTo(frame.Player.HitTargets));
+                Assert.That(enemy.Health, Is.EqualTo(frame.Fighters[1].Health));
+            }
+            Assert.That(enemy.Health < enemy.MaxHealth, Is.EqualTo(hits));
+        }
+
+        [Test]
+        public void BackstepIsOnlyAvailableAsWizardBlink()
+        {
+            var barbarian = RectangleCombat.CreateBasic(FighterClass.Barbarian);
+            var rogue = RectangleCombat.CreateBasic(FighterClass.Rogue);
+            var wizard = RectangleCombat.CreateBasic(FighterClass.Wizard);
+            Assert.That(barbarian.CanStart(0, CombatMove.Backstep), Is.False);
+            Assert.That(rogue.CanStart(0, CombatMove.Backstep), Is.False);
+            Assert.That(rogue.CanStart(0, CombatMove.Heavy), Is.False);
+            Assert.That(rogue.CanStart(0, CombatMove.DashKick), Is.False);
+            Assert.That(wizard.CanStart(0, CombatMove.Backstep), Is.True);
+            Assert.That(RectangleCombat.Spec(wizard.Player, CombatMove.Backstep).Name, Is.EqualTo("Blink"));
         }
 
         [TestCase(CombatMove.Jump, -1)]
@@ -468,7 +488,7 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             world.Fighters[1].Elapsed = 1;
             world.Start(0, CombatMove.Block, 1, 0);
             for (int i = 0; i < 4; i++) world.Step();
-            Assert.That(world.Player.Health, Is.EqualTo(13));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth - 1));
             Assert.That(world.Player.Stun, Is.Zero);
             Assert.That(world.Player.Move, Is.EqualTo(CombatMove.Block));
             Assert.That(world.LastEvent, Does.Contain("blocked"));
@@ -484,7 +504,7 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             enemy.Elapsed = 2;
             Assert.That(world.Start(0, CombatMove.Block, direction, 0, blockFrames: 7), Is.True);
             world.Step();
-            Assert.That(world.Player.Health, Is.EqualTo(14 - damage));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth - damage));
             Assert.That(world.Player.Cooldowns[(int)CombatMove.Block], Is.EqualTo(direction == 1 ? 0 : 4));
         }
 
@@ -539,6 +559,10 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
 
             Assert.That(world.Start(0, CombatMove.Charm, -1, 0), Is.False);
             Assert.That(world.Start(0, CombatMove.Charm, -1, 0, spellTargets: selected), Is.True);
+            int startup = RectangleCombat.Spec(world.Player, CombatMove.Charm).Startup;
+            Assert.That(startup, Is.GreaterThan(4));
+            Advance(world, startup - 1);
+            Assert.That(target.Charmed, Is.False);
             world.Step();
             Assert.That(target.Charmed, Is.True);
             Assert.That(enemy.Charmed, Is.False);
@@ -575,7 +599,7 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             Assert.That(plan.Frames[2].Projectiles, Has.Count.EqualTo(count));
             var cast = plan.Frames[cost - 1];
             Advance(cast, 14);
-            Assert.That(30 - cast.Fighters[1].Health, Is.InRange(2 * count, 4 * count));
+            Assert.That(30 - cast.Fighters[1].Health, Is.InRange(count, 2 * count));
             Assert.That(cast.Fighters[2].Health, Is.EqualTo(unassigned.Health));
         }
 
@@ -604,13 +628,13 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             Assert.That(duringAttack.Frames[0].Player.Health, Is.LessThan(world.Player.Health));
         }
 
-        [TestCase(CombatMove.Dash, 6)]
         [TestCase(CombatMove.Backstep, 5)]
         public void BlinkChargesAndThenTeleportsThroughEnemiesInOneFrame(CombatMove move, int duration)
         {
             var world = RectangleCombat.CreateBasic(FighterClass.Wizard);
             var enemy = world.Fighters[1];
             enemy.Stun = 20;
+            Assert.That(world.CanStart(0, CombatMove.Dash), Is.False);
             var plan = RectanglePlan.Create(world, move, 1);
             Assert.That(plan.Frames, Has.Count.EqualTo(duration));
             for (int frame = 0; frame < duration - 1; frame++)
@@ -619,7 +643,7 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
         }
 
         [Test]
-        public void FlyUpEvadesAnIncomingHitAndIsExclusiveToWizard()
+        public void FlyEvadesAnIncomingHitAndAcceptsAnyDirection()
         {
             var world = RectangleCombat.CreateBasic(FighterClass.Wizard, golemEncounter: true);
             world.Fighters[1].Stun = 30;
@@ -629,14 +653,18 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
                 Spec = new MoveSpec("Test projectile", 0, 1, damage: 3)
             });
             var wait = RectanglePlan.Create(world, CombatMove.Wait, 1);
-            var flight = RectanglePlan.Create(world, CombatMove.FlyUp, 1);
+            var flight = RectanglePlan.Create(world, CombatMove.FlyUp, 0, 1, 0.3f);
+            var sideways = RectanglePlan.Create(world, CombatMove.FlyUp, -1, 0, 0.3f);
             var weakerFlight = RectanglePlan.Create(world, CombatMove.FlyUp, 0, 1, 0.1f);
             Assert.That(wait.Frames[0].Player.Health, Is.LessThan(world.Player.Health));
             Assert.That(flight.Frames[0].Player.Health, Is.EqualTo(world.Player.Health));
             Assert.That(flight.Frames[0].Player.Y, Is.GreaterThan(world.Player.Y));
             Assert.That(flight.Frames[0].Player.Y, Is.GreaterThan(weakerFlight.Frames[0].Player.Y));
+            Assert.That(sideways.Frames[0].Player.X, Is.LessThan(world.Player.X));
+            Assert.That(sideways.Frames[0].Player.Y, Is.EqualTo(world.Player.Y));
             world.Player.Y += 1;
-            Assert.That(world.CanStart(0, CombatMove.FlyUp), Is.True);
+            var down = RectanglePlan.Create(world, CombatMove.FlyUp, 0, -1, 0.3f);
+            Assert.That(down.Frames[0].Player.Y, Is.LessThan(world.Player.Y));
             Assert.That(RectangleCombat.CreateBasic(FighterClass.Barbarian).CanStart(0, CombatMove.FlyUp), Is.False);
         }
 
@@ -678,7 +706,7 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             Assert.That(world.Projectiles[0].VelocityY, Is.LessThan(launchVelocity));
             world.Step();
             Assert.That(world.Projectiles, Is.Empty);
-            Assert.That(world.Player.Health, Is.EqualTo(3));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth - 6));
             Assert.That(first.Health, Is.EqualTo(firstHealth - 6));
             Assert.That(second.Health, Is.EqualTo(secondHealth - 6));
             Assert.That(world.Player.VelocityX, Is.Negative);
@@ -692,9 +720,9 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             var world = RectangleCombat.Create(FighterClass.Barbarian);
             world.Player.X = 18;
             for (int i = 0; i < 7; i++) world.Step();
-            Assert.That(world.Player.Health, Is.EqualTo(14));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth));
             world.Step();
-            Assert.That(world.Player.Health, Is.EqualTo(12));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth - 2));
             for (int i = 0; i < 8; i++) world.Step();
             Assert.That(world.Fighters[2].Health, Is.LessThan(world.Fighters[2].MaxHealth));
         }
@@ -935,19 +963,214 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             world.Step();
             Assert.That(golem.AimX, Is.GreaterThan(0));
             Assert.That(golem.AimY, Is.GreaterThan(0));
-            Assert.That(world.Player.Health, Is.EqualTo(14));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth));
 
             world.Player.X = golem.X - 4;
             world.Step();
             Assert.That(golem.AimX, Is.LessThan(0));
-            Assert.That(world.Player.Health, Is.EqualTo(8));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth - 6));
             float firingAimX = golem.AimX, firingAimY = golem.AimY;
 
             world.Player.X = golem.X + 4;
             world.Step();
             Assert.That(golem.AimX, Is.EqualTo(firingAimX));
             Assert.That(golem.AimY, Is.EqualTo(firingAimY));
-            Assert.That(world.Player.Health, Is.EqualTo(8));
+            Assert.That(world.Player.Health, Is.EqualTo(world.Player.MaxHealth - 6));
+        }
+
+        [Test]
+        public void HideChecksFacingOnEntryAndRevealsAfterSixCloseFrames()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Rogue, stunSeed: 1);
+            var enemy = world.Fighters[1];
+            enemy.Stun = 60;
+            enemy.Facing = -1;
+            Assert.That(world.CanStart(0, CombatMove.Hide), Is.False);
+            enemy.Facing = 1;
+            Assert.That(world.Start(0, CombatMove.Hide, 1, 0), Is.True);
+            enemy.Facing = -1;
+            Advance(world, 8);
+            Assert.That(world.Player.IsHidden, Is.True);
+            enemy.X = world.Player.X + 1.4f;
+            Advance(world, 5);
+            Assert.That(world.Player.IsHidden, Is.True);
+            var forecast = world.Copy();
+            forecast.Step();
+            Assert.That(forecast.Player.IsHidden, Is.False);
+            Assert.That(world.Player.IsHidden, Is.True);
+            world.Step();
+            Assert.That(world.Player.IsHidden, Is.False);
+        }
+
+        [Test]
+        public void StabBreaksHideAndDealsSneakDamage()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Rogue, stunSeed: 1);
+            var enemy = world.Fighters[1];
+            enemy.Stun = 30;
+            enemy.Facing = 1;
+            Assert.That(world.Start(0, CombatMove.Hide, 1, 0), Is.True);
+            Advance(world, 4);
+            enemy.X = world.Player.X + 1.5f;
+            float hp = enemy.Health;
+            Assert.That(world.Start(0, CombatMove.Punch, 1, 0), Is.True);
+            Assert.That(world.Player.IsHidden, Is.False);
+            Advance(world, 3);
+            Assert.That(hp - enemy.Health, Is.EqualTo(4.5f));
+        }
+
+        [Test]
+        public void DodgeRollPassesThroughEnemyBodies()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Rogue, stunSeed: 1);
+            var enemy = world.Fighters[1];
+            enemy.X = world.Player.X + 1.5f;
+            enemy.Stun = 30;
+            Assert.That(world.Start(0, CombatMove.Dodge, 1, 0), Is.True);
+            Advance(world, 9);
+            Assert.That(world.Player.X, Is.GreaterThan(enemy.X + RectangleCombat.BodySpacing));
+        }
+
+        [Test]
+        public void MiniShieldBlocksMovementAndBreaksAfterFiveDamage()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Rogue, stunSeed: 1);
+            var enemy = world.Fighters[1];
+            enemy.X = world.Player.X + 4;
+            enemy.Stun = 30;
+            float hp = world.Player.Health;
+            Assert.That(world.Start(0, CombatMove.MiniShield, 1, 0, 0.55f, 12), Is.True);
+            var shield = world.Player.MiniShieldBounds;
+            enemy.VelocityX = -26;
+            Advance(world, 4);
+            Assert.That(enemy.X - enemy.HalfWidth, Is.EqualTo(shield.xMax).Within(0.01f));
+            Assert.That(world.Player.IsReady, Is.True);
+
+            var copy = world.Copy();
+            foreach (int damage in new[] { 2, 3 })
+            {
+                world.Projectiles.Add(new RectangleProjectile
+                {
+                    Owner = 1, X = shield.xMax + 0.16f, Y = shield.center.y, VelocityX = -24,
+                    Spec = new MoveSpec("Test arrow", 0, 1, damage: damage, projectile: true)
+                });
+                world.Step();
+                Assert.That(world.Projectiles, Is.Empty);
+                Assert.That(world.Player.Health, Is.EqualTo(hp));
+            }
+            Assert.That(world.Player.MiniShieldHealth, Is.Zero);
+            Assert.That(copy.Player.MiniShieldHealth, Is.EqualTo(5));
+            Assert.That(copy.Player.MiniShieldExpires, Is.EqualTo(12));
+            enemy.VelocityX = -26;
+            world.Step();
+            Assert.That(enemy.X - enemy.HalfWidth, Is.LessThan(shield.xMax));
+        }
+
+        [Test]
+        public void ArcanePushReflectsPhysicalShotsAndKeepsRepelledMeleeFromHitting()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Wizard, stunSeed: 1);
+            var enemy = world.Fighters[1];
+            enemy.X = world.Player.X + 1.4f;
+            enemy.Facing = -1;
+            enemy.Move = CombatMove.Punch;
+            enemy.Elapsed = RectangleCombat.Spec(enemy, CombatMove.Punch).Startup - 3;
+            float hp = world.Player.Health;
+            Assert.That(world.Start(0, CombatMove.Block, 1, 0), Is.True);
+            Advance(world, 3);
+            Assert.That(enemy.VelocityX, Is.Positive);
+            Assert.That(world.Player.Health, Is.EqualTo(hp));
+            var shot = new RectangleProjectile
+            {
+                Owner = 1, X = world.Player.X + 1.9f, Y = world.Player.Y + 0.8f, VelocityX = -24,
+                Spec = new MoveSpec("Test arrow", 0, 1, damage: 2, projectile: true)
+            };
+            world.Projectiles.Add(shot);
+            world.Step();
+            Assert.That(shot.Owner, Is.Zero);
+            Assert.That(shot.VelocityX, Is.Positive);
+            Assert.That(world.Player.Health, Is.EqualTo(hp));
+        }
+
+        [Test]
+        public void ArcanePushDoesNotDisableCoreLaser()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Wizard, golemEncounter: true, stunSeed: 1);
+            var golem = world.Fighters[1];
+            golem.Move = CombatMove.None;
+            golem.X = world.Player.X + 2.1f;
+            Assert.That(world.Start(1, CombatMove.CoreLaser, -1, 0), Is.True);
+            golem.Elapsed = RectangleCombat.Spec(golem, CombatMove.CoreLaser).Startup - 3;
+            float hp = world.Player.Health;
+            Assert.That(world.Start(0, CombatMove.Block, 1, 0), Is.True);
+            Advance(world, 3);
+            Assert.That(golem.VelocityX, Is.Positive);
+            Assert.That(world.Player.Health, Is.LessThan(hp));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DodgeOnlyEvadesPhysicalProjectiles(bool magical)
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Rogue, stunSeed: 1);
+            world.Fighters[1].Stun = 30;
+            if (magical)
+            {
+                var golem = world.Fighters[1];
+                golem.IsGolem = true;
+                golem.Move = CombatMove.None;
+                golem.Stun = 0;
+                Assert.That(world.Start(1, CombatMove.CoreLaser, -1, 0), Is.True);
+                golem.Elapsed = RectangleCombat.Spec(golem, CombatMove.CoreLaser).Startup - 1;
+            }
+            else
+            {
+                world.Projectiles.Add(new RectangleProjectile
+                {
+                    Owner = 1, X = world.Player.X + 1.2f, Y = world.Player.Y + 0.9f, VelocityX = -24,
+                    Spec = new MoveSpec("Test projectile", 0, 1, damage: 3, projectile: true)
+                });
+            }
+            float hp = world.Player.Health;
+            Assert.That(world.Start(0, CombatMove.Dodge, 1, 0), Is.True);
+            world.Step();
+            Assert.That(world.Player.Health < hp, Is.EqualTo(magical));
+        }
+
+        [Test]
+        public void TauntDrawsTheEnemyAwayFromTheActivePartner()
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Barbarian, stunSeed: 1);
+            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(RectangleCombat).GetMethod("AddPartner", instance).Invoke(world, new object[] { FighterClass.Wizard, null });
+            var enemy = world.Fighters[1];
+            var partner = world.Fighters[world.PartnerIndex];
+            world.Player.X = 8;
+            enemy.X = 15.8f;
+            partner.X = 19;
+            enemy.Move = CombatMove.Wait;
+            enemy.Stun = 10;
+            Assert.That(world.Start(0, CombatMove.Taunt, 1, 0), Is.True);
+            Advance(world, 8);
+            typeof(RectangleCombat).GetMethod("PassTurn", instance).Invoke(world, null);
+            enemy.Move = CombatMove.None;
+            enemy.Stun = 0;
+            world.PlanEnemies();
+            Assert.That(enemy.Facing, Is.EqualTo(-1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StompPushesGroundedEnemies(bool airborne)
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Barbarian, stunSeed: 1);
+            var enemy = world.Fighters[1];
+            enemy.X = world.Player.X + 2;
+            enemy.Stun = 30;
+            if (airborne) enemy.Y += 5;
+            Assert.That(world.Start(0, CombatMove.Stomp, 1, 0), Is.True);
+            Advance(world, 8);
+            Assert.That(enemy.VelocityX > 0, Is.EqualTo(!airborne));
         }
 
         [Test]

@@ -9,6 +9,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public const float PlaybackRate = RectangleCombat.FramesPerSecond;
         private Camera arenaCamera;
         private Transform playerSpawn;
+        private ProceduralTerrainMap blockArt;
         [SerializeField] private SpriteRenderer playerBody;
         private SpriteRenderer enemyBody;
         private GolemPhysicsAnimator enemyGolem;
@@ -24,9 +25,10 @@ namespace WelpTimeToDie.RectanglePrototype
         private int displayedPlayer;
 
         internal void BindLevel(Camera camera, Transform spawn, SpriteRenderer body, GolemPhysicsAnimator golem,
-            GameObject shield, GameObject spear, GameObject axe)
+            GameObject shield, GameObject spear, GameObject axe, ProceduralTerrainMap terrain = null)
         {
             arenaCamera = camera;
+            blockArt = terrain;
             playerSpawn = spawn;
             enemyBody = body;
             enemyGolem = golem;
@@ -136,7 +138,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private RectangleCombat drawnWorld;
         private int attackOverlayStart;
 
-        public void PreparePreview(RectangleCombat origin, RectanglePlan plan)
+        public void PreparePreview(RectanglePlan plan)
         {
             var last = plan.Frames[plan.Frames.Count - 1];
             EnsurePlayers(last);
@@ -146,14 +148,14 @@ namespace WelpTimeToDie.RectanglePrototype
                 ghosts?.Dispose();
                 ghosts = new RectangleGhostPreview(playerAnimator, playerBody, this, last.Fighters.Count);
             }
-            ghosts.Capture(origin, plan, playerAnimator, this);
+            ghosts.Capture(plan, playerAnimator, this);
         }
 
-        public RectangleCombat DrawPreview(RectangleCombat origin, RectanglePlan plan, float time)
+        public RectangleCombat DrawPreview(RectanglePlan plan, float time)
         {
             if (aimMarker != null) aimMarker.enabled = false;
-            var future = ghosts.Draw(origin, plan, time);
-            DrawAttackEffects(future);
+            var future = ghosts.Draw(plan, time, out float blend);
+            DrawAttackEffects(future, blend);
             return future;
         }
 
@@ -164,7 +166,12 @@ namespace WelpTimeToDie.RectanglePrototype
             if (drawnWorld != null) DrawAttackEffects(drawnWorld);
         }
 
-        private void OnDestroy() => UnbindLevel();
+        private void OnDestroy()
+        {
+            UnbindLevel();
+            if (particleSprite != null) Destroy(particleSprite);
+            if (particleTexture != null) Destroy(particleTexture);
+        }
 
         public void ResetRig() 
         {
@@ -180,31 +187,33 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        internal Vector2 PlayerSpawn(ProceduralTerrainMap map, RectangleTerrain collision = null)
+        internal bool HasAuthoredSpawn => playerSpawn != null;
+
+        internal Vector2 PlayerSpawn(ProceduralTerrainMap map, RectangleTerrain collision, RectangleFighter fighter)
         {
-            Bounds bounds = map.Layout.WorldBounds;
-            float x = playerSpawn != null ? playerSpawn.position.x : bounds.center.x - 1.5f;
-            x = Mathf.Clamp(x, bounds.min.x + RectangleFighter.BaseHalfWidth, bounds.max.x - RectangleFighter.BaseHalfWidth);
-            float y = playerSpawn != null ? playerSpawn.position.y
-                : collision?.Surface(x) ?? map.GetSurfaceHeight(x, RectangleFighter.BaseHalfWidth);
-            return new Vector2(x, y);
+            float x = HasAuthoredSpawn ? playerSpawn.position.x : map.Layout.WorldBounds.center.x - 1.5f;
+            return collision.GroundedSpawn(x, HasAuthoredSpawn ? playerSpawn.position.y : null, fighter);
         }
 
         public void PlaceOnTerrain(ProceduralTerrainMap map)
         {
-            float center = map.Layout.WorldBounds.center.x;
-            Vector2 spawn = PlayerSpawn(map);
+            var world = RectangleCombat.CreateGolemPair(FighterClass.Barbarian, stunSeed: 1);
+            world.Terrain = new RectangleTerrain(map);
+            Vector2 spawn = PlayerSpawn(map, world.Terrain, world.Player);
+            world.Player.X = spawn.x;
+            world.Player.Y = spawn.y;
+            world.PositionGolemPair(HasAuthoredSpawn ? spawn.y : null);
+            var golem = world.Fighters[1];
             
             playerBody.transform.position = new Vector3(spawn.x, spawn.y + 0.9f, 0);
             playerBody.transform.localScale = new Vector3(0.9f, 1.8f, 1);
             
             if (enemyBody != null)
-                enemyBody.transform.position = new Vector3(center + 1.5f, map.GetSurfaceHeight(center + 1.5f, 0.45f) + 0.9f, 0);
+                enemyBody.transform.position = new Vector3(golem.X, golem.Y + 0.9f, 0);
             
             if (enemyGolem != null)
             {
-                float halfWidth = RectangleFighter.BaseHalfWidth * RectangleFighter.GolemSizeMultiplier;
-                enemyGolem.PlaceAtFeet(new Vector2(center + 1.5f, map.GetSurfaceHeight(center + 1.5f, halfWidth)), -1);
+                enemyGolem.PlaceAtFeet(new Vector2(golem.X, golem.Y), golem.Facing);
             }
             if (playerAnimator != null)
             {
@@ -277,7 +286,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.Y = Mathf.Lerp(fighter.Y, next?.Player.Y ?? fighter.Y, playerBlend);
                 if (aimDirection != 0) fighter.Facing = aimDirection < 0 ? -1 : 1;
                 playerAnimator.Show(fighter, world.Frame, false);
-                DrawHealthBar(fighter.X, fighter.Y + fighter.BodyHeight, fighter, playerColor);
                 playerBody.enabled = false;
             }
             else 
@@ -296,12 +304,11 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.Y = Mathf.Lerp(fighter.Y, following.Y, blend);
                 var rig = EnemyRig(i);
                 var body = EnemyBody(i);
-                Color color = i == 1 ? Amber : Violet;
+                Color color = fighter.Charmed ? Violet : Amber;
                 float visualTop = fighter.Y + fighter.BodyHeight;
                 if (fighter.IsPlayer)
                 {
                     if (partnerRig != null) partnerRig.Show(fighter, world.Frame, false);
-                    if (fighter.IsAlive) DrawHealthBar(fighter.X, visualTop, fighter, world.ActiveIndex == 0 ? Violet : Blue);
                 }
                 else if (rig != null)
                 {
@@ -336,7 +343,7 @@ namespace WelpTimeToDie.RectanglePrototype
             
             drawnWorld = world;
             attackOverlayStart = used;
-            DrawAttackEffects(world);
+            DrawAttackEffects(world, blend);
             
         }
 
@@ -361,7 +368,14 @@ namespace WelpTimeToDie.RectanglePrototype
             body.transform.rotation = Quaternion.identity;
             body.color = !fighter.IsAlive ? Color.gray : fighter.HurtFlash > 0 ? Color.Lerp(color, Color.white, fighter.HurtFlash / 4f) : color;
             if (!fighter.IsAlive) return;
-            DrawHealthBar(x, y + fighter.BodyHeight, fighter, color);
+            if (fighter.IsRoguePlayer) body.color = fighter.IsHidden ? PlayerPhysicsAnimator.HiddenTint : PlayerPhysicsAnimator.RogueTint;
+            if (action == CombatMove.Dodge)
+            {
+                body.transform.rotation = Quaternion.Euler(0, 0, -facing * elapsed * 45);
+                body.transform.position = new Vector3(x, y + 0.5f, 0);
+                body.transform.localScale *= 0.6f;
+            }
+            if (!fighter.IsPlayer) DrawHealthBar(x, y + fighter.BodyHeight, fighter, color);
             Box(x + facing * 0.33f, y + 1.15f, 0.12f, 0.18f, Color.white);
             if (fighter.HurtFlash > 0)
             {
@@ -373,8 +387,8 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             if (action == CombatMove.Block && fighter.Stun == 0)
                 Box(x + facing * 0.62f, y + 0.9f, 0.08f, 1.65f, new Color(0.55f, 0.9f, 1, 0.8f));
-            if (fighter.Stun > 0 || spec.Damage <= 0 || spec.Projectile || strike <= 0.001f ||
-                RectangleCombat.IsGolemRangedMove(action)) return;
+            if (fighter.IsPlayer || fighter.Stun > 0 || spec.Damage <= 0 || spec.Projectile || strike <= 0.001f ||
+                (action is CombatMove.Punch or CombatMove.Uppercut) || RectangleCombat.IsGolemRangedMove(action)) return;
             
             bool kick = action == CombatMove.Kick || action == CombatMove.DashKick || action == CombatMove.Sweep;
             float height = action == CombatMove.Sweep ? 0.25f : kick ? 0.55f : 1.15f;

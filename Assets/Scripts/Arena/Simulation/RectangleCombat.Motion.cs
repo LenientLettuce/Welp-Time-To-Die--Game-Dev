@@ -8,6 +8,7 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         private static void BeginMotion(RectangleFighter fighter)
         {
+            if (fighter.IsRepelled) return;
             if (IsBlink(fighter))
             {
                 fighter.VelocityX = 0;
@@ -46,8 +47,12 @@ namespace WelpTimeToDie.RectanglePrototype
                     if (fighter.Goblin == GoblinRole.None && fighter.VelocityX * fighter.Facing < 0) fighter.VelocityX = 0;
                     break;
                 case CombatMove.FlyUp:
-                    fighter.VelocityY = JumpSpeed * fighter.Power / LegacyMovementPower;
-                    fighter.VelocityX = 0;
+                    float speed = JumpSpeed * fighter.Power / LegacyMovementPower;
+                    fighter.VelocityX = fighter.AimX * speed;
+                    fighter.VelocityY = fighter.AimY * speed;
+                    break;
+                case CombatMove.Dodge:
+                    SetForwardSpeed(fighter, fighter.Facing, 12f * speedMultiplier);
                     break;
                 case CombatMove.Jump:
                     if (fighter.Goblin == GoblinRole.Axe)
@@ -82,9 +87,10 @@ namespace WelpTimeToDie.RectanglePrototype
             // Give the axe goblin time to clear its ally's body before moving forward.
             bool vaulting = fighter.Goblin == GoblinRole.Axe && fighter.Move == CombatMove.Jump && fighter.Elapsed >= 4;
             bool goblinBackstep = fighter.Goblin != GoblinRole.None && fighter.Move == CombatMove.Backstep;
-            bool stepping = !stunned && (fighter.Move == CombatMove.Move || advancingAttack || vaulting || goblinBackstep);
+            bool steering = !stunned && !fighter.IsRepelled;
+            bool stepping = steering && (fighter.Move == CombatMove.Move || advancingAttack || vaulting || goblinBackstep);
             bool rushingStrike = fighter.Move == CombatMove.DashKick || (fighter.IsPlayer && fighter.Move == CombatMove.Heavy);
-            bool dashing = !stunned && (fighter.Move == CombatMove.Dash || (fighter.Move == CombatMove.Backstep && !goblinBackstep) ||
+            bool dashing = steering && (fighter.Move == CombatMove.Dash || fighter.Move == CombatMove.Dodge || fighter.Move == CombatMove.FlyUp || (fighter.Move == CombatMove.Backstep && !goblinBackstep) ||
                 (rushingStrike && fighter.Elapsed <= spec.Startup));
             if (stepping)
             {
@@ -104,27 +110,67 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 // Passive moves coast. Hitstun slides longer on the ground, and air has very little drag.
                 float speed = Math.Abs(fighter.VelocityX);
-                float brake = !grounded ? AirBrake : stunned ? HitstunBrake : GroundBrake + GroundDrag * speed;
+                float brake = !grounded ? AirBrake : (stunned || fighter.IsRepelled) ? HitstunBrake : GroundBrake + GroundDrag * speed;
                 fighter.VelocityX = Math.Sign(fighter.VelocityX) * Math.Max(0, speed - brake * MotionStep);
             }
 
-            float gravity = fighter.VelocityY > 0 ? RiseGravity : FallGravity;
-            float fallLimit = !stunned && fighter.IsPlayer && UsesMovementAim(fighter.Move)
+            float gravity = !stunned && fighter.Move == CombatMove.FlyUp ? 0 :
+                fighter.VelocityY > 0 ? RiseGravity : FallGravity;
+            float fallLimit = !stunned && fighter.IsPlayer && (UsesMovementAim(fighter.Move) || fighter.Move == CombatMove.FlyUp)
                 ? Math.Max(MaxFallSpeed, -fighter.VelocityY)
                 : MaxFallSpeed;
             fighter.VelocityY = Math.Max(-fallLimit, fighter.VelocityY - gravity * MotionStep);
-            float x = fighter.X + fighter.VelocityX * MotionStep;
-            float y = fighter.Y + fighter.VelocityY * MotionStep;
+            float dx = fighter.VelocityX * MotionStep, dy = fighter.VelocityY * MotionStep;
+            float limitedX = LimitShieldX(fighter, dx);
+            float limitedY = LimitShieldY(fighter, limitedX, dy);
+            bool shieldGrounded = dy < 0 && limitedY != dy;
+            if (limitedX != dx) fighter.VelocityX = 0;
+            if (limitedY != dy) fighter.VelocityY = 0;
+            float x = fighter.X + limitedX;
+            float y = fighter.Y + limitedY;
             if (Terrain != null)
             {
                 MoveOnTerrain(fighter, x - fighter.X, y - fighter.Y, stepping || dashing);
+                if (shieldGrounded) fighter.TerrainGrounded = true;
                 return;
             }
 
             fighter.X = Clamp(x, LeftLimit(fighter), RightLimit(fighter));
             if (fighter.X != x) fighter.VelocityX = 0;
             fighter.Y = Math.Max(y, Ground);
-            if (y <= Ground) fighter.VelocityY = 0;
+            if (y <= Ground && fighter.VelocityY < 0) fighter.VelocityY = 0;
+            fighter.TerrainGrounded = shieldGrounded ? true : null;
+        }
+
+        private float LimitShieldX(RectangleFighter fighter, float dx)
+        {
+            if (!fighter.IsAlive || dx == 0) return dx;
+            foreach (var owner in Fighters)
+            {
+                if (!ShieldActive(owner) || (fighter.IsPlayer || fighter.Charmed) == (owner.IsPlayer || owner.Charmed)) continue;
+                var bounds = owner.MiniShieldBounds;
+                if (fighter.Y >= bounds.yMax || fighter.Y + fighter.BodyHeight <= bounds.yMin) continue;
+                float edge = dx > 0 ? bounds.xMin - fighter.HalfWidth : bounds.xMax + fighter.HalfWidth;
+                if (dx > 0 && fighter.X <= edge && fighter.X + dx > edge) dx = edge - fighter.X;
+                else if (dx < 0 && fighter.X >= edge && fighter.X + dx < edge) dx = edge - fighter.X;
+            }
+            return dx;
+        }
+
+        private float LimitShieldY(RectangleFighter fighter, float dx, float dy)
+        {
+            if (!fighter.IsAlive || dy == 0) return dy;
+            float x = fighter.X + dx;
+            foreach (var owner in Fighters)
+            {
+                if (!ShieldActive(owner) || (fighter.IsPlayer || fighter.Charmed) == (owner.IsPlayer || owner.Charmed)) continue;
+                var bounds = owner.MiniShieldBounds;
+                if (x - fighter.HalfWidth >= bounds.xMax || x + fighter.HalfWidth <= bounds.xMin) continue;
+                float edge = dy > 0 ? bounds.yMin - fighter.BodyHeight : bounds.yMax;
+                if (dy > 0 && fighter.Y <= edge && fighter.Y + dy > edge) dy = edge - fighter.Y;
+                else if (dy < 0 && fighter.Y >= edge && fighter.Y + dy < edge) dy = edge - fighter.Y;
+            }
+            return dy;
         }
 
         private static void SetForwardSpeed(RectangleFighter fighter, float direction, float speed)
@@ -134,7 +180,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void MoveOnTerrain(RectangleFighter fighter, float dx, float dy, bool allowStep)
         {
-            if (fighter.IsAlive && Terrain.Move(fighter, dx, dy, allowStep))
+            if (Terrain.Move(fighter, dx, dy, allowStep, evaluateFeatures: fighter.IsAlive))
                 LastEvent = $"{fighter.Name} fell onto pit spikes.";
         }
         private void SeparateBodies(float[] previousX)
@@ -145,6 +191,8 @@ namespace WelpTimeToDie.RectanglePrototype
                     {
                         var first = Fighters[a]; var second = Fighters[b];
                         if ((first.IsPlayer && second.IsPlayer) || !first.IsAlive || !second.IsAlive || !OverlapHeight(first, second)) continue;
+                        if ((first.Move == CombatMove.Dodge && first.Stun == 0) ||
+                            (second.Move == CombatMove.Dodge && second.Stun == 0)) continue;
                         bool firstOnLeft = previousX[a] <= previousX[b];
                         var left = firstOnLeft ? first : second;
                         var right = firstOnLeft ? second : first;
@@ -158,14 +206,16 @@ namespace WelpTimeToDie.RectanglePrototype
                         float leftShift = Math.Min(overlap * leftShare, left.X - LeftLimit(left));
                         float rightShift = Math.Min(overlap - leftShift, RightLimit(right) - right.X);
                         leftShift = Math.Min(overlap - rightShift, left.X - LeftLimit(left));
+                        leftShift = -LimitShieldX(left, -leftShift);
+                        rightShift = LimitShieldX(right, rightShift);
                         if (Terrain == null) { left.X -= leftShift; right.X += rightShift; }
                         else
                         {
                             MoveOnTerrain(left, -leftShift, 0, false); MoveOnTerrain(right, rightShift, 0, false);
                             float remaining = spacing - (right.X - left.X);
-                            if (remaining > 0.001f) MoveOnTerrain(right, remaining, 0, false);
+                            if (remaining > 0.001f) MoveOnTerrain(right, LimitShieldX(right, remaining), 0, false);
                             remaining = spacing - (right.X - left.X);
-                            if (remaining > 0.001f) MoveOnTerrain(left, -remaining, 0, false);
+                            if (remaining > 0.001f) MoveOnTerrain(left, LimitShieldX(left, -remaining), 0, false);
                         }
                         if (left.VelocityX > right.VelocityX)
                         {

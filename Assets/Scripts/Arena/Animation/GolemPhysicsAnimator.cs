@@ -144,7 +144,8 @@ namespace WelpTimeToDie.RectanglePrototype
 
         // Deliberately no Update: the arena advances the rig only during playback.
         public void ResetRig() { lastFrame = -1; lastHitFrame = -1; hasRootSample = false; }
-        private float[] savedState;
+        // A preview capture begins and ends in one frame, so its restore buffer cannot survive a domain reload.
+        [System.NonSerialized] private float[] savedState;
         private Vector3 savedRootPosition, savedLastRoot;
         private Vector3 savedScale;
         private Vector2 savedVelocity, savedAcceleration;
@@ -423,10 +424,7 @@ namespace WelpTimeToDie.RectanglePrototype
             spineBindPosition = spineT.localPosition;
             parts = GetComponentsInChildren<SpriteRenderer>(true);
             if (TryGetComponent(out Animator animator) && animator.enabled && animator.runtimeAnimatorController != null)
-            {
                 animator.enabled = false;
-                Debug.LogWarning($"{name}: disabled the Animator so it does not overwrite the physics-driven bones.", this);
-            }
             return true;
         }
 

@@ -23,7 +23,6 @@ namespace WelpTimeToDie.RectanglePrototype
         internal void SetUpMapEncounter()
         {
             HasFinishPoint = Terrain != null;
-            Player.Health = Player.MaxHealth = RoundCombatValue(Player.MaxHealth * 1.25f);
             if (Terrain != null) goblinTunnel = Terrain.LongestTunnel();
         }
 
@@ -34,7 +33,7 @@ namespace WelpTimeToDie.RectanglePrototype
             GoblinRole.Shield => 1.5f * GolemSpeedMultiplier,
             GoblinRole.Spear => 2f * GolemSpeedMultiplier,
             GoblinRole.Axe => 2.2f * GolemSpeedMultiplier,
-            _ => fighter.IsGolem ? GolemSpeedMultiplier : 1f
+            _ => fighter.IsGolem ? GolemSpeedMultiplier : fighter.IsRoguePlayer ? 1.25f * (fighter.IsHidden ? 0.75f : 1f) : 1f
         };
 
         private static MoveSpec GoblinSpec(RectangleFighter fighter, CombatMove move)
@@ -79,10 +78,11 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private bool TrySpawnGoblins()
         {
-            if (goblinTunnel < 0 || Fighters.Count != ShieldIndex || Lost || Won || !Terrain.CanReveal(goblinTunnel, Player))
-                return false;
+            if (goblinTunnel < 0 || Fighters.Count != ShieldIndex || Lost || Won) return false;
+            var explorer = Fighters.Find(fighter => fighter.IsPlayer && fighter.IsAlive && Terrain.CanReveal(goblinTunnel, fighter));
+            if (explorer == null) return false;
 
-            int towardPlayer = Player.X < Terrain.TunnelMidpoint(goblinTunnel) ? -1 : 1;
+            int towardPlayer = explorer.X < Terrain.TunnelMidpoint(goblinTunnel) ? -1 : 1;
             var shield = NewGoblin(GoblinRole.Shield, "Shield goblin", 8, towardPlayer);
             var spear = NewGoblin(GoblinRole.Spear, "Spear goblin", 6, towardPlayer);
             var axe = NewGoblin(GoblinRole.Axe, "Axe goblin", 6, towardPlayer);
@@ -107,7 +107,8 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (Fighters.Count != ShieldIndex + 3 || !Fighters[ShieldIndex].IsAlive || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
             shieldFollowTargets ??= new Queue<(int DueFrame, float X)>();
-            shieldFollowTargets.Enqueue((Frame + ShieldDelayFrames, Player.X));
+            int target = EnemyTarget(ShieldIndex);
+            if (target >= 0) shieldFollowTargets.Enqueue((Frame + ShieldDelayFrames, Fighters[target].X));
         }
 
         private void UpdateShieldFollow()
@@ -122,13 +123,13 @@ namespace WelpTimeToDie.RectanglePrototype
             if (Fighters.Count != ShieldIndex + 3 || Fighters[ShieldIndex].Goblin != GoblinRole.Shield) return;
             UpdateShieldFollow();
             var shield = Fighters[ShieldIndex];
-            var spear = Fighters[ShieldIndex + 1];
-            var axe = Fighters[ShieldIndex + 2];
-            if (shield.IsReady && !shield.Charmed)
+            int shieldTarget = EnemyTarget(ShieldIndex);
+            if (shield.IsReady && !shield.Charmed && shieldTarget >= 0)
             {
-                float aim = Player.X - shield.X;
-                float follow = shieldFollowTarget - shield.X;
-                if (CanStrike(ShieldIndex, CombatMove.ShieldBash))
+                var target = Fighters[shieldTarget];
+                float aim = target.X - shield.X;
+                float follow = (shield.TauntedUntil <= Frame ? shieldFollowTarget : target.X) - shield.X;
+                if (CanStrike(ShieldIndex, CombatMove.ShieldBash, target))
                     Start(ShieldIndex, CombatMove.ShieldBash, aim, 0);
                 else if (Math.Abs(follow) > 1.25f)
                     StartGoblinStep(ShieldIndex, shieldFollowTarget - Math.Sign(follow) * 1.15f, follow);
@@ -138,12 +139,12 @@ namespace WelpTimeToDie.RectanglePrototype
             PlanGoblinAttacker(ShieldIndex + 2, CombatMove.AxeSwing, shield);
         }
 
-        private bool CanStrike(int index, CombatMove move)
+        private bool CanStrike(int index, CombatMove move, RectangleFighter target)
         {
             var fighter = Fighters[index];
-            float distance = Math.Abs(Player.X - fighter.X);
-            return CanStart(index, move) && distance < Spec(fighter, move).Reach + fighter.HalfWidth + Player.HalfWidth &&
-                OverlapHeight(fighter, Player, 0.2f) && (Terrain == null || Terrain.ClearStrike(fighter, Player));
+            float distance = Math.Abs(target.X - fighter.X);
+            return CanStart(index, move) && distance < Spec(fighter, move).Reach + fighter.HalfWidth + target.HalfWidth &&
+                OverlapHeight(fighter, target, 0.2f) && (Terrain == null || Terrain.ClearStrike(fighter, target));
         }
 
         private bool HasShieldCover(RectangleFighter attacker, RectangleFighter target)
@@ -162,24 +163,26 @@ namespace WelpTimeToDie.RectanglePrototype
         private void PlanGoblinAttacker(int index, CombatMove armedAttack, RectangleFighter shield)
         {
             var fighter = Fighters[index];
-            if (!fighter.IsAlive || fighter.Charmed) return;
-            float dx = Player.X - fighter.X;
+            int targetIndex = EnemyTarget(index);
+            if (!fighter.IsAlive || fighter.Charmed || targetIndex < 0) return;
+            var player = Fighters[targetIndex];
+            float dx = player.X - fighter.X;
             float distance = Math.Abs(dx);
-            var aim = CorePosition(Player) - CorePosition(fighter);
+            var aim = CorePosition(player) - CorePosition(fighter);
             bool visible = aim.sqrMagnitude <= ThrowRange * ThrowRange &&
-                (Terrain == null || Terrain.ClearStrike(fighter, Player));
+                (Terrain == null || Terrain.ClearStrike(fighter, player));
             if (visible && fighter.FirstSawPlayerAt < 0) fighter.FirstSawPlayerAt = Frame;
             if (!fighter.IsReady) return;
 
             bool spear = fighter.Goblin == GoblinRole.Spear;
             bool armed = fighter.HasWeapon(Frame);
             var attack = armed ? armedAttack : CombatMove.UnarmedPunch;
-            float side = Player.X < shield.X ? -1 : 1;
+            float side = player.X < shield.X ? -1 : 1;
             bool shieldBetween = shield.IsAlive && (fighter.X - shield.X) * side < 0;
             if (spear && armed && visible && !shieldBetween && distance < 1.65f &&
-                StartGoblinStep(index, Player.X - Math.Sign(dx) * 2.6f, dx, CombatMove.Backstep)) return;
+                StartGoblinStep(index, player.X - Math.Sign(dx) * 2.6f, dx, CombatMove.Backstep)) return;
 
-            if (CanStrike(index, attack))
+            if (CanStrike(index, attack, player))
             {
                 Start(index, attack, dx, 0);
                 return;
@@ -194,7 +197,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 Start(index, CombatMove.Jump, dx, 0)) return;
 
             bool holdingFormation = spear && armed && shieldBetween;
-            float desired = holdingFormation ? shield.X - side * (BodySpacing + 0.12f) : Player.X;
+            float desired = holdingFormation ? shield.X - side * (BodySpacing + 0.12f) : player.X;
             float stop = holdingFormation ? 0.28f : spear && armed && visible ? 2.55f : BodySpacing;
             float advance = desired - fighter.X;
             if (Math.Abs(advance) > stop + 0.10f)

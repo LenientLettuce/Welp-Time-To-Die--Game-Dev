@@ -19,8 +19,9 @@ namespace WelpTimeToDie.RectanglePrototype
         public bool TargetsEnemies => Move == CombatMove.MagicHit || Move == CombatMove.Charm;
 
         public bool UsesMovementAim(RectangleFighter player) =>
-            RectangleCombat.UsesMovementAim(Move) ||
-            (player.IsWizardPlayer && (Move == CombatMove.Backstep || Move == CombatMove.FlyUp || Move == CombatMove.Special));
+            RectangleCombat.UsesMovementAim(Move) || Move == CombatMove.MiniShield ||
+            (player.IsWizardPlayer && (Move == CombatMove.Backstep || Move == CombatMove.FlyUp)) ||
+            (Move == CombatMove.Special && (player.IsWizardPlayer || player.IsRoguePlayer));
 
         public bool IsArcanePush(RectangleFighter player) => player.IsWizardPlayer && Move == CombatMove.Block;
 
@@ -34,6 +35,7 @@ namespace WelpTimeToDie.RectanglePrototype
             movementAims[CombatMove.Jump] = new Vector2(0.2f, 1f).normalized * DefaultMovementPower;
             movementAims[CombatMove.Backstep] = Vector2.left * DefaultMovementPower;
             movementAims[CombatMove.FlyUp] = Vector2.up * RectangleCombat.LegacyMovementPower;
+            movementAims[CombatMove.MiniShield] = new Vector2(player.Facing, 0) * 0.35f;
             movementAims[CombatMove.Special] = new Vector2(1, 0.45f).normalized * DefaultMovementPower;
         }
 
@@ -53,7 +55,6 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public bool SetMovementAim(Vector2 aim)
         {
-            if (Move == CombatMove.FlyUp) aim = Vector2.up * aim.magnitude;
             if (MovementAim == aim) return false;
 
             movementAims[Move] = aim;
@@ -92,14 +93,26 @@ namespace WelpTimeToDie.RectanglePrototype
             return true;
         }
 
-        public RectanglePlan CreatePlan(RectangleCombat world, int blockDuration, float pushStrength, bool choosing)
+        public RectanglePlan CreatePlan(RectangleCombat world, int blockDuration, float pushStrength, bool choosing,
+            RectanglePlan.Order? teammate)
         {
             RecommendedBlockFrames = 0;
+            var order = CreateOrder(world, blockDuration, pushStrength);
+            var plan = RectanglePlan.Create(world, order, teammate, resolveRound: world.HasLivingPartner);
+            if (choosing && Move == CombatMove.Block && !IsArcanePush(world.Player))
+                RecommendedBlockFrames = RectanglePlan.RecommendBlockDuration(world, Direction, teammate);
+            return plan;
+        }
+
+        public RectanglePlan.Order CreateOrder(RectangleCombat world, int blockDuration, float pushStrength)
+        {
+            int index = world.ActiveIndex;
+            if (!world.Player.IsReady) return new RectanglePlan.Order(index, CombatMove.None, Direction, 0);
             if (UsesMovementAim(world.Player))
             {
                 Vector2 aim = MovementAim;
                 Vector2 unit = aim.normalized;
-                return RectanglePlan.Create(world, Move, unit.x, unit.y, aim.magnitude);
+                return new RectanglePlan.Order(index, Move, unit.x, unit.y, aim.magnitude, blockDuration);
             }
 
             if (TargetsEnemies)
@@ -110,20 +123,11 @@ namespace WelpTimeToDie.RectanglePrototype
                     if (Move == CombatMove.MagicHit) AssignedMissiles -= count;
                 }
 
-                return RectanglePlan.Create(world, Move, Direction, 0, 1, RectangleCombat.DefaultBlockFrames, spellTargets);
+                return new RectanglePlan.Order(index, Move, Direction, 0, targets: spellTargets);
             }
 
-            if (IsArcanePush(world.Player))
-                return RectanglePlan.Create(world, Move, Direction, 0, pushStrength);
-
-            if (Move == CombatMove.Block)
-            {
-                var blockPlan = RectanglePlan.Create(world, Move, Direction, 0, 1, blockDuration);
-                if (choosing) RecommendedBlockFrames = RectanglePlan.RecommendBlockDuration(world, Direction);
-                return blockPlan;
-            }
-
-            return RectanglePlan.Create(world, Move, Direction);
+            return new RectanglePlan.Order(index, Move, Direction, 0,
+                IsArcanePush(world.Player) ? pushStrength : 1, blockDuration);
         }
     }
 }

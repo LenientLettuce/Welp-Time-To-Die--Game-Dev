@@ -13,11 +13,68 @@ namespace WelpTimeToDie.Tests
         private const string FinalBossScene = "Assets/Scenes/FinalBoss.unity";
         private const string LevelSelectScene = "Assets/Scenes/LevelSelect.unity";
 
+        [UnityTest]
+        public IEnumerator PlayerHealthUsesClassStatsInEveryLevel()
+        {
+            RectangleArena.TwoPlayers = true;
+            RectangleArena.SecondClass = FighterClass.Rogue;
+
+            foreach (string scene in new[] { "Assets/Scenes/Tutorial.unity", MainScene, FinalBossScene })
+            {
+                RectangleArena.FirstClass = FighterClass.Barbarian;
+                yield return SceneManager.LoadSceneAsync(scene);
+                var arena = Object.FindFirstObjectByType<RectangleArena>();
+                Assert.That(arena.World.PartnerIndex, Is.GreaterThan(0), scene);
+                AssertStartingHealth(arena.World.Fighters[0], FighterClass.Barbarian, 18);
+                AssertStartingHealth(arena.World.Fighters[arena.World.PartnerIndex], FighterClass.Rogue, 13);
+
+                arena.SelectClass(FighterClass.Wizard);
+                AssertStartingHealth(arena.World.Fighters[0], FighterClass.Wizard, 11);
+            }
+
+            static void AssertStartingHealth(RectangleFighter fighter, FighterClass character, int health)
+            {
+                Assert.That(fighter.Class, Is.EqualTo(character));
+                Assert.That(fighter.MaxHealth, Is.EqualTo(health));
+                Assert.That(fighter.Health, Is.EqualTo(health));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RegeneratingArenaPlacesEachFighterOnClearGround()
+        {
+            RectangleArena.TwoPlayers = true;
+            yield return SceneManager.LoadSceneAsync(MainScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            var map = Object.FindFirstObjectByType<WelpTimeToDie.Levels.ProceduralTerrainMap>();
+
+            foreach (string seed in new[] { "steep-start", "narrow-shelf", "arena-spawn" })
+            {
+                map.Generate(seed);
+                var world = arena.World;
+                Assert.That(world.Frame, Is.Zero);
+                for (int i = 0; i < world.Fighters.Count; i++)
+                {
+                    var fighter = world.Fighters[i];
+                    Assert.That(world.Terrain.Fits(fighter.X, fighter.Y, fighter), Is.True, $"{seed}: {fighter.Name} intersects terrain.");
+                    Assert.That(world.Terrain.Fits(fighter.X, fighter.Y - 0.035f, fighter), Is.False, $"{seed}: {fighter.Name} has no ground.");
+                    for (int j = 0; j < i; j++)
+                    {
+                        var other = world.Fighters[j];
+                        bool verticallyAligned = fighter.Y < other.Y + other.BodyHeight && other.Y < fighter.Y + fighter.BodyHeight;
+                        if (verticallyAligned)
+                            Assert.That(Mathf.Abs(fighter.X - other.X), Is.GreaterThanOrEqualTo(fighter.HalfWidth + other.HalfWidth));
+                    }
+                }
+            }
+        }
+
         [SetUp]
         public void ResetChoices()
         {
             RectangleArena.FirstClass = FighterClass.Barbarian;
             RectangleArena.SecondClass = FighterClass.Wizard;
+            RectangleArena.TwoPlayers = false;
         }
 
         private static IEnumerator FinishGuide(int expected)
@@ -35,6 +92,7 @@ namespace WelpTimeToDie.Tests
         [UnityTest]
         public IEnumerator WizardFirstOnlyShowsNewBarbarianTipsOnHandoff()
         {
+            RectangleArena.TwoPlayers = true;
             RectangleArena.FirstClass = FighterClass.Wizard;
             RectangleArena.SecondClass = FighterClass.Barbarian;
             yield return SceneManager.LoadSceneAsync("Assets/Scenes/Tutorial.unity");
@@ -48,8 +106,45 @@ namespace WelpTimeToDie.Tests
         }
 
         [UnityTest]
-        public IEnumerator WizardCooldownsBelongToTheCaster()
+        public IEnumerator RogueCanHideThroughTheArenaHud()
         {
+            RectangleArena.FirstClass = FighterClass.Rogue;
+            yield return SceneManager.LoadSceneAsync(MainScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            Assert.That(arena.World.Player.Class, Is.EqualTo(FighterClass.Rogue));
+            Assert.That(arena.World.PartnerIndex, Is.EqualTo(-1));
+            Assert.That(GameObject.Find("MiniShield"), Is.Not.Null);
+            Assert.That(GameObject.Find("Block"), Is.Null);
+            Assert.That(GameObject.Find("DashKick"), Is.Null);
+            Assert.That(GameObject.Find("Heavy"), Is.Null);
+            Assert.That(GameObject.Find("Backstep"), Is.Null);
+            arena.Select(CombatMove.MiniShield);
+            var lifetime = GameObject.Find("Shield lifetime slider")?.GetComponent<UnityEngine.UI.Slider>();
+            Assert.That(lifetime, Is.Not.Null);
+            Assert.That(lifetime.maxValue, Is.EqualTo(12));
+            Assert.That(GameObject.Find("Direction and power"), Is.Not.Null);
+            var hide = GameObject.Find("Hide").GetComponent<UnityEngine.UI.Button>();
+            foreach (var enemy in arena.World.Fighters)
+            {
+                if (enemy.IsPlayer) continue;
+                enemy.Facing = enemy.X < arena.World.Player.X ? -1 : 1;
+                enemy.Move = CombatMove.None;
+                enemy.Stun = 8;
+            }
+            arena.Aim(-1);
+            Assert.That(hide.interactable, Is.True);
+            hide.onClick.Invoke();
+            arena.Commit();
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (arena.IsPlaying && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(arena.IsPlaying, Is.False);
+            Assert.That(arena.World.Fighters[0].IsHidden, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator BothPlayersStartOnTheSameFrameAndKeepSeparateCooldowns()
+        {
+            RectangleArena.TwoPlayers = true;
             RectangleArena.FirstClass = RectangleArena.SecondClass = FighterClass.Wizard;
             yield return SceneManager.LoadSceneAsync(MainScene);
             var arena = Object.FindFirstObjectByType<RectangleArena>();
@@ -58,19 +153,46 @@ namespace WelpTimeToDie.Tests
             foreach (var rig in rigs)
                 Assert.That(rig.GetComponentInChildren<SpriteRenderer>().forceRenderingOff, Is.False);
 
+            foreach (var enemy in arena.World.Fighters)
+                if (!enemy.IsPlayer) enemy.Stun = 40;
+
+            arena.Select(CombatMove.Charm);
+            yield return null;
+            var reticle = GameObject.Find("Target")?.GetComponent<RectTransform>();
+            Assert.That(reticle, Is.Not.Null);
+            Assert.That(reticle.rect.width, Is.EqualTo(reticle.rect.height).Within(0.01f));
+            Assert.That(reticle.rect.width, Is.LessThanOrEqualTo(54));
             arena.Select(CombatMove.FlyUp);
+            arena.Aim(-1);
             arena.Commit();
+            var live = arena.World;
+            Assert.That(arena.IsPlaying, Is.False);
+            Assert.That(live.Frame, Is.Zero);
+            Assert.That(live.ActiveIndex, Is.EqualTo(live.PartnerIndex));
+            Assert.That(live.Fighters[0].Cooldowns[(int)CombatMove.FlyUp], Is.Zero);
+
+            arena.Select(CombatMove.Move);
+            arena.Aim(1);
+            var firstFrame = arena.CurrentPlan.Frames[0];
+            Assert.That(firstFrame.Fighters[0].Move, Is.EqualTo(CombatMove.FlyUp));
+            Assert.That(firstFrame.Fighters[0].AimX, Is.LessThan(0));
+            Assert.That(firstFrame.Player.Move, Is.EqualTo(CombatMove.Move));
+            Assert.That(firstFrame.Player.Elapsed, Is.EqualTo(1));
+            Assert.That(firstFrame.Fighters[0].Elapsed, Is.EqualTo(1));
+
+            arena.Commit();
+            Assert.That(arena.IsPlaying, Is.True);
             while (arena.IsPlaying) yield return null;
             var world = arena.World;
-            Assert.That(world.ActiveIndex, Is.EqualTo(world.PartnerIndex));
+            Assert.That(world.ActiveIndex, Is.Zero);
             Assert.That(world.Fighters[0].Cooldowns[(int)CombatMove.FlyUp], Is.Positive);
-            Assert.That(world.Player.Cooldowns[(int)CombatMove.FlyUp], Is.Zero);
-            Assert.That(world.CanStart(world.ActiveIndex, CombatMove.FlyUp), Is.True);
+            Assert.That(world.Fighters[world.PartnerIndex].Cooldowns[(int)CombatMove.FlyUp], Is.Zero);
         }
 
         [UnityTest]
         public IEnumerator MatchingClassesSkipSecondGuide()
         {
+            RectangleArena.TwoPlayers = true;
             RectangleArena.SecondClass = FighterClass.Barbarian;
             yield return SceneManager.LoadSceneAsync("Assets/Scenes/Tutorial.unity");
             var arena = Object.FindFirstObjectByType<RectangleArena>();
@@ -85,6 +207,7 @@ namespace WelpTimeToDie.Tests
         [UnityTest]
         public IEnumerator TeammateInAttackPathTakesDamage()
         {
+            RectangleArena.TwoPlayers = true;
             yield return SceneManager.LoadSceneAsync(FinalBossScene);
             var world = Object.FindFirstObjectByType<RectangleArena>().World;
             foreach (var move in new[] { CombatMove.Punch, CombatMove.Special })
@@ -123,8 +246,9 @@ namespace WelpTimeToDie.Tests
         }
 
         [UnityTest]
-        public IEnumerator TutorialAlternatesAndSkipsDeadPlayers()
+        public IEnumerator TutorialLocksMovesAndSkipsDeadPlayers()
         {
+            RectangleArena.TwoPlayers = true;
             yield return SceneManager.LoadSceneAsync("Assets/Scenes/Tutorial.unity");
             var arena = Object.FindFirstObjectByType<RectangleArena>();
             Assert.That(arena.World.Fighters.Count, Is.EqualTo(3));
@@ -198,7 +322,7 @@ namespace WelpTimeToDie.Tests
             var arena = Object.FindFirstObjectByType<RectangleArena>();
             var rig = arena.GetComponentInChildren<PlayerPhysicsAnimator>();
             var hud = GameObject.Find("Combat HUD");
-            Assert.That(arena.World.Fighters.Count, Is.EqualTo(4));
+            Assert.That(arena.World.Fighters.Count, Is.EqualTo(3));
             Assert.That(rig, Is.Not.Null);
             Assert.That(hud, Is.Not.Null);
             arena.SelectClass(FighterClass.Wizard);
@@ -210,7 +334,7 @@ namespace WelpTimeToDie.Tests
             Assert.That(Object.FindFirstObjectByType<RectangleArena>(), Is.SameAs(arena));
             Assert.That(arena.GetComponentInChildren<PlayerPhysicsAnimator>(), Is.SameAs(rig));
             Assert.That(GameObject.Find("Combat HUD"), Is.SameAs(hud));
-            Assert.That(arena.World.Fighters.Count, Is.EqualTo(2));
+            Assert.That(arena.World.Fighters.Count, Is.EqualTo(1));
             Assert.That(arena.World.Finished, Is.False);
             var player = arena.World.Player;
             Assert.That(player.Class, Is.EqualTo(FighterClass.Wizard));
@@ -227,7 +351,7 @@ namespace WelpTimeToDie.Tests
             while (arena.IsPlaying && Time.realtimeSinceStartup < deadline) yield return null;
             Assert.That(arena.IsPlaying, Is.False);
             Assert.That(arena.World.Fighters[0].X, Is.GreaterThan(player.X));
-            Assert.That(arena.World.Player.Name, Is.EqualTo("P2"));
+            Assert.That(arena.World.ActiveIndex, Is.Zero);
             Assert.That(rig.transform.position.x, Is.EqualTo(arena.World.Player.X).Within(0.05f));
 
             yield return SceneManager.LoadSceneAsync(LevelSelectScene);
@@ -237,7 +361,51 @@ namespace WelpTimeToDie.Tests
             Assert.That(Object.FindFirstObjectByType<RectangleArena>(), Is.SameAs(arena));
             Assert.That(GameObject.Find("Combat HUD"), Is.SameAs(hud));
             Assert.That(arena.World.Player.Class, Is.EqualTo(FighterClass.Wizard));
-            Assert.That(arena.World.Fighters.Count, Is.EqualTo(4));
+            Assert.That(arena.World.Fighters.Count, Is.EqualTo(3));
+        }
+
+        [UnityTest]
+        public IEnumerator PlayerSelectChangesPartySizeAndReturnsToTheCurrentLevel()
+        {
+            yield return SceneManager.LoadSceneAsync(LevelSelectScene);
+            yield return null;
+            Click("PlayerSelectTab");
+            Click("TutorialButton"); // Solo
+            Click("FinalBossButton"); // Rogue
+            Click("Level1Button");
+            yield return WaitForScene("Main");
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            Assert.That(arena.World.PartnerIndex, Is.EqualTo(-1));
+            Assert.That(arena.World.Player.Class, Is.EqualTo(FighterClass.Rogue));
+
+            var levelSelect = GameObject.Find("LevelSelectButton").transform.position;
+            var playerSelect = GameObject.Find("PlayerSelectButton").transform.position;
+            Assert.That(playerSelect.x, Is.LessThan(levelSelect.x));
+            Assert.That(playerSelect.y, Is.EqualTo(levelSelect.y).Within(1f));
+            Click("PlayerSelectButton");
+            yield return WaitForScene("LevelSelect");
+            Click("Level1Button"); // Two Players
+            Click("TutorialButton"); // Barbarian
+            Click("Level1Button"); // Wizard
+            yield return WaitForScene("Main");
+            Assert.That(arena.World.Player.Class, Is.EqualTo(FighterClass.Barbarian));
+            Assert.That(arena.World.PartnerIndex, Is.GreaterThan(0));
+            Assert.That(arena.World.Fighters[arena.World.PartnerIndex].Class, Is.EqualTo(FighterClass.Wizard));
+        }
+
+        private static void Click(string name)
+        {
+            var button = GameObject.Find(name)?.GetComponent<UnityEngine.UI.Button>();
+            Assert.That(button, Is.Not.Null, $"Missing button {name}");
+            button.onClick.Invoke();
+        }
+
+        private static IEnumerator WaitForScene(string name)
+        {
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (SceneManager.GetActiveScene().name != name && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(SceneManager.GetActiveScene().name, Is.EqualTo(name));
+            yield return null;
         }
 
         [UnityTest]

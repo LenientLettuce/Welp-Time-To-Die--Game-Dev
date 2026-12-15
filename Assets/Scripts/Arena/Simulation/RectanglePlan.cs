@@ -10,14 +10,44 @@ namespace WelpTimeToDie.RectanglePrototype
         public string Summary { get; private set; }
         public string MoveName { get; private set; }
         internal CombatMove StartedMove { get; private set; }
+        internal Order? TeammateOrder { get; private set; }
+        internal RectangleCombat Opening { get; private set; }
+
+        internal readonly struct Order
+        {
+            public readonly int FighterIndex;
+            public readonly CombatMove Move;
+            private readonly float aimX, aimY, power;
+            private readonly int blockFrames;
+            private readonly IReadOnlyDictionary<int, int> targets;
+
+            public Order(int fighterIndex, CombatMove move, float aimX, float aimY, float power = 1,
+                int blockFrames = RectangleCombat.DefaultBlockFrames, IReadOnlyDictionary<int, int> targets = null)
+            {
+                FighterIndex = fighterIndex;
+                Move = move;
+                this.aimX = aimX;
+                this.aimY = aimY;
+                this.power = power;
+                this.blockFrames = blockFrames;
+                this.targets = targets == null ? null : new Dictionary<int, int>(targets);
+            }
+
+            public bool Start(RectangleCombat world) => Move == CombatMove.None ||
+                world.Start(FighterIndex, Move, aimX, aimY, power, blockFrames, targets);
+        }
 
         public static RectanglePlan Create(RectangleCombat live, CombatMove move, float direction, float strength = 1)
             => Create(live, move, direction, 0, strength);
 
         public static int RecommendBlockDuration(RectangleCombat live, float direction)
+            => RecommendBlockDuration(live, direction, null);
+
+        internal static int RecommendBlockDuration(RectangleCombat live, float direction, Order? teammate)
         {
             if (!live.CanStart(live.ActiveIndex, CombatMove.Block)) return 0;
             var simulation = live.Copy();
+            if (teammate.HasValue && !teammate.Value.Start(simulation)) return 0;
             simulation.Start(simulation.ActiveIndex, CombatMove.Block, direction, 0, blockFrames: RectangleCombat.MaxBlockFrames);
             while (simulation.Player.Move == CombatMove.Block && simulation.Player.IsAlive && !simulation.Finished)
                 simulation.Step();
@@ -31,20 +61,34 @@ namespace WelpTimeToDie.RectanglePrototype
         public static RectanglePlan Create(RectangleCombat live, CombatMove move, float aimX, float aimY, float strength,
             int blockFrames, IReadOnlyDictionary<int, int> spellTargets)
         {
-            if (live.Finished || (live.Player.IsReady && !live.CanStart(live.ActiveIndex, move))) return null;
+            if (move == CombatMove.None && live.Player.IsReady) return null;
+            var order = new Order(live.ActiveIndex, live.Player.IsReady ? move : CombatMove.None,
+                aimX, aimY, strength, blockFrames, spellTargets);
+            return Create(live, order);
+        }
+
+        internal static RectanglePlan Create(RectangleCombat live, Order order, Order? teammate = null,
+            bool resolveRound = false)
+        {
+            if (live.Finished) return null;
             var simulation = live.Copy();
-            var plan = new RectanglePlan { MoveName = live.Player.IsReady ? RectangleCombat.Spec(live.Player, move).Name : "Finish move" };
-            if (simulation.Player.IsReady)
+            if (!order.Start(simulation) || (teammate.HasValue && !teammate.Value.Start(simulation))) return null;
+            var move = order.Move;
+            var plan = new RectanglePlan
             {
-                if (!simulation.Start(simulation.ActiveIndex, move, aimX, aimY, strength, blockFrames, spellTargets)) return null;
-                plan.StartedMove = move;
-            }
+                MoveName = move == CombatMove.None ? "Finish move" : RectangleCombat.Spec(live.Player, move).Name,
+                StartedMove = move,
+                TeammateOrder = teammate,
+                Opening = simulation.Copy()
+            };
             for (int frame = 0; frame < RectangleCombat.PreviewFrames; frame++)
             {
                 simulation.Step();
                 simulation.PlanEnemies();
                 plan.Frames.Add(simulation.Copy());
-                if (simulation.Player.IsReady || !simulation.Player.IsAlive || simulation.Finished) break;
+                if (simulation.Finished) break;
+                if (resolveRound ? simulation.AllPlayersReady : simulation.Player.IsReady || !simulation.Player.IsAlive)
+                    break;
             }
             float dealt = 0;
             for (int i = 1; i < simulation.Fighters.Count; i++)
@@ -75,8 +119,8 @@ namespace WelpTimeToDie.RectanglePrototype
             else if (move == CombatMove.Block && taken > 0) plan.Summary = $"You take {taken} HP during this move.";
             else if (taken > 0) plan.Summary = $"You get hit: lose {taken} HP. Try blocking or moving away.";
             else if (!live.Player.IsReady) plan.Summary = "Your move finishes. Ready to choose again.";
-            else if (move == CombatMove.FlyUp) plan.Summary = "You rise and evade attacks until the move ends.";
-            else if (live.Player.IsWizardPlayer && (move == CombatMove.Dash || move == CombatMove.Backstep))
+            else if (move == CombatMove.FlyUp) plan.Summary = "You fly along the chosen aim and evade attacks during flight.";
+            else if (live.Player.IsWizardPlayer && move == CombatMove.Backstep)
                 plan.Summary = simulation.Player.BlinkFrame > live.Frame ? "You blink to the forecast position." : "Blink destination is blocked.";
             else if (live.Player.IsWizardPlayer && move == CombatMove.Block) plan.Summary = "Arcane Push sends a shockwave around you.";
             else if (live.Player.IsWizardPlayer && (move == CombatMove.Special || move == CombatMove.MagicHit))
@@ -87,6 +131,15 @@ namespace WelpTimeToDie.RectanglePrototype
                     ? $"{plan.MoveName} in flight. Travel continues on later frames."
                     : $"{plan.MoveName} dealt no damage.";
             }
+            else if (move == CombatMove.Hide) plan.Summary = simulation.Player.IsHidden
+                ? "Hidden. Stay out of reach and open with a sneak attack." : "A nearby enemy detects you.";
+            else if (move == CombatMove.Stomp) plan.Summary = "Stomp sends a shockwave along the ground.";
+            else if (move == CombatMove.Taunt) plan.Summary = "Nearby enemies focus on you for one second.";
+            else if (move == CombatMove.Dodge) plan.Summary = "Roll to evade physical attacks for six frames.";
+            else if (move == CombatMove.MiniShield) plan.Summary = "Place a 5 HP barrier. Its lifetime is set by the slider.";
+            else if (live.Player.IsRoguePlayer && move == CombatMove.Special)
+                plan.Summary = simulation.Projectiles.Exists(shot => shot.Owner == live.ActiveIndex && shot.IsFireBolt)
+                    ? "Fire Bolt is still in flight." : "Fire Bolt missed.";
             else if (move == CombatMove.Sweep) plan.Summary = "Sweep misses. Aim at a nearby grounded enemy.";
             else if (RectangleCombat.Spec(live.Player, move).Damage > 0) plan.Summary = "Attack misses. Face the enemy and move closer.";
             else if (move == CombatMove.Backstep) plan.Summary = "You retreat while still facing the chosen side.";

@@ -9,7 +9,7 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         None, Move, Dash, Jump, Punch, Heavy, Block, Special, Wait, Uppercut, Kick, DashKick, Sweep,
         Backstep, RaiseRock, CoreLaser, ShieldBash, SpearThrust, AxeSwing, ThrowWeapon, UnarmedPunch,
-        MagicHit, Charm, FlyUp
+        MagicHit, Charm, FlyUp, Hide, Dodge, MiniShield, Stomp, Taunt
     }
     public enum GoblinRole { None, Shield, Spear, Axe }
     public sealed class RectangleFighter
@@ -19,6 +19,23 @@ namespace WelpTimeToDie.RectanglePrototype
         public bool IsPlayer, Armored;
         public bool IsGolem;
         public bool IsWizardPlayer => IsPlayer && Class == FighterClass.Wizard;
+        public bool IsRoguePlayer => IsPlayer && Class == FighterClass.Rogue;
+        public bool IsHidden { get; internal set; }
+        internal bool SneakAttack;
+        internal int[] CloseObserverFrames = Array.Empty<int>();
+        internal int TauntedBy = -1;
+        internal int TauntedUntil;
+        internal int AttackTarget = -1;
+        public Rect MiniShieldBounds { get; internal set; }
+        public float MiniShieldHealth { get; internal set; }
+        public int MiniShieldExpires { get; internal set; }
+        internal int MiniShieldBrokenAt = -1;
+        internal int ShieldHitTargets;
+        internal int RepelledBy = -1;
+        internal float RepelledDirection;
+        internal bool IsRepelled => RepelledBy >= 0 &&
+            (VelocityX * RepelledDirection > 0.5f || VelocityY > 0.5f || !IsGrounded);
+        internal Vector2 StompOrigin;
         internal int CharmedUntil;
         public bool Charmed => CharmedUntil > 0;
         internal int[] SpellTargets = Array.Empty<int>();
@@ -37,6 +54,8 @@ namespace WelpTimeToDie.RectanglePrototype
         public float HalfWidth => BaseHalfWidth * SizeMultiplier;
         public float BodyHeight => BaseHeight * SizeMultiplier;
         public float X, Y, VelocityX, VelocityY;
+        internal Vector2 FrameOrigin;
+        internal bool GroundedAtFrameStart;
         public int Facing = 1;
         public float Health;
         public int MaxHealth, Stun, HurtFlash, HazardCooldown;
@@ -58,6 +77,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             var copy = (RectangleFighter)MemberwiseClone();
             copy.Cooldowns = (int[])Cooldowns.Clone();
+            if (CloseObserverFrames.Length > 0) copy.CloseObserverFrames = (int[])CloseObserverFrames.Clone();
             return copy;
         }
     }

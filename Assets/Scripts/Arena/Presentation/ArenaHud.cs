@@ -3,40 +3,42 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.TextCore.LowLevel;
+using UnityEngine.InputSystem;
 
 namespace WelpTimeToDie.RectanglePrototype
 {
     internal sealed class ArenaHud
     {
-        private static readonly Color Panel = new Color32(17, 24, 34, 245);
-        private static readonly Color ButtonColor = new Color32(39, 52, 68, 255);
-        private static readonly Color Text = new Color32(236, 245, 250, 255);
-        private static readonly Color Cyan = new Color32(116, 228, 246, 255);
-        private static readonly Color Amber = new Color32(255, 192, 117, 255);
-        private static readonly Color Purple = new Color32(219, 173, 255, 255);
+        private static readonly Color Panel = new Color32(22, 27, 38, 248);
+        private static readonly Color ButtonColor = new Color32(43, 51, 67, 255);
+        private static readonly Color Surface = new Color32(32, 39, 53, 255);
+        private static readonly Color Track = new Color32(58, 65, 81, 255);
+        private static readonly Color Text = new Color32(246, 241, 229, 255);
+        private static readonly Color MutedText = new Color32(194, 195, 201, 255);
+        private static readonly Color Cyan = new Color32(139, 218, 209, 255);
+        private static readonly Color Amber = new Color32(233, 183, 122, 255);
+        private static readonly Color Purple = new Color32(197, 175, 231, 255);
 
         public readonly RectTransform Root, Header, Footer, Advanced;
         public readonly GameObject Movement, Block, Result;
-        public readonly TMP_Text MovementTitle, MovementReadout, BlockTitle, BlockReadout, ResultTitle, ResultDetails, MapInfo, FrameCount, Feedback;
+        public readonly TMP_Text MovementTitle, MovementReadout, BlockTitle, BlockReadout, ResultTitle, ResultDetails, MapInfo, FrameCount, Feedback, ShortcutHint;
         public readonly TMP_InputField Seed;
-        public readonly Slider BlockDuration, PushStrength;
+        public readonly Slider BlockDuration, ShieldDuration, PushStrength;
         public readonly MovementAimDial Dial;
         public readonly Button AimLeft, AimRight, Go, Reset, Rematch, Recommendation, Preview, Generate, Randomize, Recenter, Pause, StepFrame;
-        public readonly Button Barbarian, Wizard;
         public readonly Dictionary<CombatMove, Button> Moves = new Dictionary<CombatMove, Button>();
 
         private readonly TMP_FontAsset font;
-        private readonly RectTransform enemyList;
+        private readonly RectTransform playersPanel, enemiesPanel, enemyList;
         private readonly List<FighterCard> enemyCards = new List<FighterCard>();
         private readonly FighterCard playerCard, partnerCard;
         private readonly RectTransform targetLayer;
         private readonly List<SpellTargetMarker> targetMarkers = new List<SpellTargetMarker>();
+        private int visibleEnemyCount;
 
-        public ArenaHud(Transform parent, Font source, bool persist)
+        public ArenaHud(Transform parent, TMP_FontAsset source, bool persist)
         {
-            font = TMP_FontAsset.CreateFontAsset(source, 32, 2, GlyphRenderMode.SDFAA, 512, 512);
-            font.hideFlags = HideFlags.DontSave;
+            font = source;
             Root = Rect("Combat HUD", null);
             if (persist) UnityEngine.Object.DontDestroyOnLoad(Root.gameObject);
             else UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(Root.gameObject, parent.gameObject.scene);
@@ -50,27 +52,32 @@ namespace WelpTimeToDie.RectanglePrototype
             Root.gameObject.AddComponent<GraphicRaycaster>();
             targetLayer = Fill("Spell targets", Root);
 
-            Header = PanelAt("Top HUD", Root, new Vector2(0, 1), new Vector2(1, 1),
-                new Vector2(16, -83), new Vector2(-16, -12));
-            // Reserve the rightmost slot for the scene-owned Level Select button above modal overlays.
-            const float menuSlot = 120 + 10;
-            var top = RowAt(Header, "Fighters", new Vector2(10, 7), new Vector2(-10 - menuSlot, -7), 10);
-            playerCard = new FighterCard(this, top, "Player 1", Cyan, true);
-            partnerCard = new FighterCard(this, top, "Player 2", Purple, true);
-            Layout(partnerCard.Root).preferredWidth = 140;
-            Layout(playerCard.Root).preferredWidth = 140;
-            enemyList = Rect("Enemies", top);
-            Layout(enemyList).flexibleWidth = 1;
-            ConfigureRow(enemyList, 7);
-            Reset = MakeButton(top, "Reset", width: 68);
+            const float statusBottom = -144;
+            const float utilityTop = statusBottom - 8;
+            Header = At("Combat status", Root, new Vector2(0, 1), new Vector2(1, 1),
+                new Vector2(16, statusBottom), new Vector2(-16, -12));
+            playersPanel = PanelAt("Players", Header, Vector2.up, Vector2.up,
+                new Vector2(0, -70), new Vector2(356, 0));
+            var playerRow = RowAt(playersPanel, "Player cards", new Vector2(6, 6), new Vector2(-6, -6), 6);
+            playerCard = new FighterCard(this, playerRow, "Player 1", Cyan, true);
+            partnerCard = new FighterCard(this, playerRow, "Player 2", Purple, true);
+            Layout(playerCard.Root).flexibleWidth = 1;
+            Layout(partnerCard.Root).flexibleWidth = 1;
+            Reset = MakeButton(playerRow, "Reset", width: 68);
+
+            enemiesPanel = PanelAt("Enemies", Header, Vector2.zero, Vector2.zero,
+                Vector2.zero, new Vector2(376, 56));
+            MakeText(At("Enemies label", enemiesPanel, Vector2.zero, Vector2.up,
+                new Vector2(10, 0), new Vector2(80, 0)), "ENEMIES", 12, TextAlignmentOptions.MidlineLeft).color = Amber;
+            enemyList = RowAt(enemiesPanel, "Enemy cards", new Vector2(78, 5), new Vector2(-5, -5), 5);
 
             Footer = PanelAt("Bottom HUD", Root, new Vector2(0.045f, 0), new Vector2(0.955f, 0),
                 new Vector2(16, 12), new Vector2(-16, 144));
             BuildMoves(Strip(Footer, "Attacks", 93, 31), CombatMove.Punch, CombatMove.Uppercut, CombatMove.Kick,
                 CombatMove.DashKick, CombatMove.Sweep, CombatMove.Heavy,
-                CombatMove.Special, CombatMove.MagicHit, CombatMove.Charm, CombatMove.FlyUp);
+                CombatMove.Special, CombatMove.MagicHit, CombatMove.Charm, CombatMove.Stomp, CombatMove.Taunt);
             BuildMoves(Strip(Footer, "Movement and defense", 59, 31), CombatMove.Move, CombatMove.Dash, CombatMove.Jump,
-                CombatMove.Backstep, CombatMove.Block, CombatMove.Wait);
+                CombatMove.Backstep, CombatMove.Block, CombatMove.Wait, CombatMove.FlyUp, CombatMove.Hide, CombatMove.Dodge, CombatMove.MiniShield);
             var actions = Strip(Footer, "Actions", 25, 29);
             AimLeft = MakeButton(actions, "< Left", width: 70);
             AimRight = MakeButton(actions, "Right >", width: 70);
@@ -80,8 +87,9 @@ namespace WelpTimeToDie.RectanglePrototype
             Go = MakeButton(actions, "Execute move >", Cyan, 155);
             var options = Strip(Footer, "Options", 2, 20);
             var mapButton = MakeButton(options, "Map & advanced controls", width: 235);
-            Barbarian = MakeButton(options, "Play Barbarian", width: 145);
-            Wizard = MakeButton(options, "Play Wizard", width: 130);
+            ShortcutHint = MakeText(Rect("Keyboard shortcuts", options), "", 13, TextAlignmentOptions.MidlineRight);
+            ShortcutHint.color = MutedText;
+            Layout(ShortcutHint.rectTransform).flexibleWidth = 1;
             Advanced = PanelAt("Advanced controls", Root, new Vector2(0.045f, 0), new Vector2(0.955f, 0),
                 new Vector2(16, 151), new Vector2(-16, 277));
             MapInfo = MakeText(At("Map information", Advanced, Vector2.zero, Vector2.right,
@@ -103,7 +111,7 @@ namespace WelpTimeToDie.RectanglePrototype
             mapButton.onClick.AddListener(() => Advanced.gameObject.SetActive(!Advanced.gameObject.activeSelf));
 
             var movement = PanelAt("Movement aim", Root, Vector2.up, Vector2.up,
-                new Vector2(16, -263), new Vector2(164, -91));
+                new Vector2(16, utilityTop - 172), new Vector2(164, utilityTop));
             Movement = movement.gameObject;
             MovementTitle = MakeText(At("Move", movement, Vector2.up, Vector2.one,
                 new Vector2(4, -24), new Vector2(-4, -4)), "", 16);
@@ -115,12 +123,16 @@ namespace WelpTimeToDie.RectanglePrototype
             Movement.SetActive(false);
 
             var block = PanelAt("Block settings", Root, Vector2.one, Vector2.one,
-                new Vector2(-255, -211), new Vector2(-16, -91));
+                new Vector2(-255, utilityTop - 120), new Vector2(-16, utilityTop));
             Block = block.gameObject;
             BlockTitle = MakeText(At("Block settings title", block, Vector2.up, Vector2.one,
                 new Vector2(8, -26), new Vector2(-8, -5)), "", 15);
             BlockTitle.color = Cyan;
             BlockDuration = MakeSlider(block);
+            ShieldDuration = MakeSlider(block);
+            ShieldDuration.name = "Shield lifetime slider";
+            ShieldDuration.maxValue = RectangleCombat.MaxMiniShieldFrames;
+            ShieldDuration.SetValueWithoutNotify(RectangleCombat.MaxMiniShieldFrames);
             PushStrength = MakeSlider(block);
             PushStrength.minValue = 10;
             PushStrength.maxValue = 100;
@@ -142,15 +154,17 @@ namespace WelpTimeToDie.RectanglePrototype
             Result.SetActive(false);
         }
 
-        public void ShowFighters(RectangleCombat world, Func<RectangleFighter, string> enemyIntent)
+        public void ShowFighters(RectangleCombat world, Func<RectangleFighter, string> enemyIntent, int lockedIndex, bool resolving)
         {
             bool duo = world.PartnerIndex >= 0;
             partnerCard.Root.gameObject.SetActive(duo);
-            playerCard.Show(world.Fighters[0], duo ? TurnStatus(0) : "");
-            if (duo) partnerCard.Show(world.Fighters[world.PartnerIndex], TurnStatus(world.PartnerIndex));
+            playerCard.Show(world.Fighters[0], duo ? TurnStatus(0) : "", world.ActiveIndex == 0 && !world.Finished);
+            if (duo) partnerCard.Show(world.Fighters[world.PartnerIndex], TurnStatus(world.PartnerIndex),
+                world.ActiveIndex == world.PartnerIndex && !world.Finished);
 
             string TurnStatus(int index) => !world.Fighters[index].IsAlive ? "Defeated"
-                : world.Finished ? "" : index == world.ActiveIndex ? "Your turn" : "Waiting";
+                : world.Finished ? "" : resolving ? "Resolving" : index == lockedIndex ? "Locked in"
+                : index == world.ActiveIndex ? "Choose move" : "Waiting";
 
             int count = 0;
             foreach (var fighter in world.Fighters)
@@ -158,14 +172,33 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (fighter.IsPlayer) continue;
                 if (count == enemyCards.Count)
                 {
-                    var card = new FighterCard(this, enemyList, "Enemy", Amber, true);
-                    Layout(card.Root).preferredWidth = 154;
+                    var card = new FighterCard(this, enemyList, "Enemy", Amber, false);
+                    Layout(card.Root).preferredWidth = 144;
                     enemyCards.Add(card);
                 }
                 enemyCards[count].Root.gameObject.SetActive(true);
                 enemyCards[count++].Show(fighter, enemyIntent(fighter));
             }
             for (int i = count; i < enemyCards.Count; i++) enemyCards[i].Root.gameObject.SetActive(false);
+            visibleEnemyCount = count;
+            enemiesPanel.gameObject.SetActive(count > 0);
+            UpdateStatusLayout();
+        }
+
+        public void UpdateStatusLayout()
+        {
+            float width = Header.rect.width;
+            float playerWidth = partnerCard.Root.gameObject.activeSelf ? 600 : 356;
+            float enemyWidth = 78 + 149 * visibleEnemyCount;
+            if (width > 270)
+            {
+                playerWidth = Mathf.Min(playerWidth, width - 270);
+                enemyWidth = Mathf.Min(enemyWidth, width);
+            }
+            var playerEdge = new Vector2(playerWidth, 0);
+            var enemyEdge = new Vector2(enemyWidth, 56);
+            if (playersPanel.offsetMax != playerEdge) playersPanel.offsetMax = playerEdge;
+            if (enemiesPanel.offsetMax != enemyEdge) enemiesPanel.offsetMax = enemyEdge;
         }
 
         private RectTransform guide;
@@ -181,7 +214,7 @@ namespace WelpTimeToDie.RectanglePrototype
             guide = null;
         }
 
-        public void BeginGuide(bool wizard, Action<CombatMove> select, bool classOnly = false)
+        public void BeginGuide(FighterClass character, Action<CombatMove> select, bool coOp, bool classOnly = false)
         {
             CloseGuide();
             guide = Fill("Controls guide", Root);
@@ -199,34 +232,51 @@ namespace WelpTimeToDie.RectanglePrototype
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0);
             rect.sizeDelta = new Vector2(128, 30);
             rect.anchoredPosition = new Vector2(0, 23);
-            var example = wizard ? CombatMove.FlyUp : CombatMove.Heavy;
+            bool wizard = character == FighterClass.Wizard;
+            bool rogue = character == FighterClass.Rogue;
+            var example = wizard ? CombatMove.FlyUp : rogue ? CombatMove.Special : CombatMove.Heavy;
             var opening = wizard ? CombatMove.MagicHit : CombatMove.Punch;
             var steps = new List<(Component target, string tip, CombatMove move)>();
             if (!classOnly)
             {
-                steps.Add((playerCard.Root, "Defeat the golem together. P1 goes first. The blue and purple cards show health and whose turn it is.", opening));
+                steps.Add((playerCard.Root, coOp
+                    ? "Defeat the golem together. The blue and purple cards show who is choosing or has locked in a move."
+                    : "Defeat the golem. The blue card shows your fighter's health.", opening));
                 steps.Add((enemyCards[0].Root, "Read the golem’s next action under its health bar. A hit in 5f means you have five frames before impact.", opening));
                 steps.Add((Moves[CombatMove.Move], "Choose a move to plan your turn. The number followed by f is its duration. CD means it’s still recharging.", CombatMove.Move));
-                steps.Add((AimRight, "Face left or right with these buttons. P1 can also use A and D. P2 uses J and L.", CombatMove.Move));
+                steps.Add((AimRight, coOp ? "Face left or right. P1 can also use A and D. P2 uses J and L."
+                    : "Face left or right with these buttons or A and D.", CombatMove.Move));
                 steps.Add((Moves[CombatMove.Jump], "Some actions open an aim wheel. You can adjust them before you commit. Try the wheel in the next step.", CombatMove.Jump));
                 steps.Add((Dial, "Drag around the wheel to change direction. The angle shows where you’re aiming. Right is 0° and up is 90°.", CombatMove.Jump));
                 steps.Add((Dial, "Drag toward the rim for more power or toward the center for less. Watch the percentage below the wheel.", example));
-                steps.Add((MovementReadout, "Check the readout. Degrees and a percentage mean you control angle and power. A percentage alone means the direction is locked.", example));
+                steps.Add((MovementReadout, "The readout shows your aim angle and power.", example));
             }
             steps.Add((Moves[example], wizard
-                ? "Fly Up lifts you straight up. Adjust lift to clear an attack or reach higher ground."
+                ? "Aim Fly in any direction to evade attacks or reposition."
+                : rogue ? "Fire Bolt sends a mote of fire along your aim. You can attack with it from Hide."
                 : "Heavy Strike carries you toward your target before the hit. Adjust your rush to close the gap without overshooting.", example));
             steps.Add((Moves[opening], wizard
                     ? "For targeted spells, click an enemy to assign missiles. Right-click to remove one. More missiles take longer to cast."
                     : "Check your reach before attacking. A quick punch can land before a slower attack, but only if you’re close enough.", opening));
-            steps.Add((Moves[CombatMove.Block], wizard
+            if (rogue)
+            {
+                steps.Add((Moves[CombatMove.Hide], "Hide outside enemy sight cones. Hidden attacks deal 50% extra damage and break stealth.", CombatMove.Hide));
+                steps.Add((Moves[CombatMove.Dodge], "Dodge Roll evades physical attacks during its first six frames.", CombatMove.Dodge));
+                steps.Add((Moves[CombatMove.MiniShield], "Aim to place a 5 HP barrier. Set how long it stays with the slider.", CombatMove.MiniShield));
+            }
+            else
+            {
+                steps.Add((Moves[CombatMove.Block], wizard
                     ? "Arcane Push creates space around you. Adjust the strength slider to control how far enemies are pushed."
                     : "Face the attack and block through the hit. Adjust the duration slider. Longer blocks take longer to recharge.", CombatMove.Block));
+            }
             if (!classOnly)
             {
                 steps.Add((Moves[CombatMove.Wait], "Wait lets time pass without attacking. Use it when an enemy is out of reach or a move is recharging.", CombatMove.Wait));
                 steps.Add((Preview, "Check Preview before you commit. Melee swings and fireball blasts can hurt your teammate, too.", CombatMove.Move));
-                steps.Add((Go, "Execute with this button, S for P1 or K for P2. Turns alternate. If one player falls, the survivor keeps playing.", opening));
+                steps.Add((Go, coOp
+                    ? "P1 locks a move with S. P2 confirms with K. Both moves resolve together. A survivor keeps playing solo."
+                    : "Execute with this button or S.", opening));
             }
             int step = 0;
             void ShowTip()
@@ -249,7 +299,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
                 else if (y + 79 > guide.rect.yMax) y = bounds.min.y - 91;
                 card.localPosition = new Vector3(x, Mathf.Clamp(y, guide.rect.yMin + 83, guide.rect.yMax - 83));
-                string prefix = classOnly ? (wizard ? "P2 Wizard  " : "P2 Barbarian  ") : "";
+                string prefix = classOnly ? $"P2 {character}  " : "";
                 message.text = $"{prefix}{step + 1} / {steps.Count}   {steps[step].tip}";
                 Label(next, step == steps.Count - 1 ? "Start" : "Next");
                 next.Select();
@@ -267,7 +317,7 @@ namespace WelpTimeToDie.RectanglePrototype
         }
 
         public bool Contains(Vector2 screen) =>
-            Guiding || Hit(Header, screen) || Hit(Footer, screen) || Hit(Advanced, screen) ||
+            Guiding || Hit(playersPanel, screen) || Hit(enemiesPanel, screen) || Hit(Footer, screen) || Hit(Advanced, screen) ||
             Hit((RectTransform)Movement.transform, screen) || Hit((RectTransform)Block.transform, screen) || Result.activeSelf;
 
         public void ShowSpellTargets(RectangleCombat world, RectangleStage stage, bool choosingTargets, bool showCount,
@@ -285,24 +335,33 @@ namespace WelpTimeToDie.RectanglePrototype
                 marker.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
                 var fighter = world.Fighters[i + 1];
-                float halfWidth = fighter.HalfWidth + (fighter.IsGolem ? 0.25f : 0.14f);
-                Vector3 bottom = camera.WorldToScreenPoint(new Vector3(fighter.X - halfWidth, fighter.Y - 0.1f));
-                Vector3 top = camera.WorldToScreenPoint(new Vector3(fighter.X + halfWidth, stage.SpellTargetTop(i + 1, fighter) + 0.14f));
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(targetLayer, bottom, null, out var min);
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(targetLayer, top, null, out var max);
-                marker.Root.anchoredPosition = (min + max) / 2;
-                marker.Root.sizeDelta = max - min;
+                Vector2 center = new Vector2(fighter.X, Mathf.Lerp(fighter.Y, stage.SpellTargetTop(i + 1, fighter), 0.62f));
+                Vector3 screen = camera.WorldToScreenPoint(center);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(targetLayer, screen, null, out var position);
+                Vector3 shoulder = camera.WorldToScreenPoint(center + Vector2.right * fighter.HalfWidth);
+                float size = Mathf.Clamp(Mathf.Abs(shoulder.x - screen.x) * 1.8f / Root.GetComponent<Canvas>().scaleFactor, 32, 54);
+                marker.Root.anchoredPosition = position;
+                marker.Root.sizeDelta = Vector2.one * size;
                 selected.TryGetValue(i + 1, out int assigned);
-                marker.Show(assigned, showCount);
+                marker.Show(assigned, showCount, Mouse.current != null && Hit(marker.Root, Mouse.current.position.ReadValue()));
             }
         }
 
         public int SpellTargetAt(Vector2 screen)
         {
             if (!targetLayer.gameObject.activeInHierarchy) return -1;
-            for (int i = targetMarkers.Count - 1; i >= 0; i--)
-                if (Hit(targetMarkers[i].Root, screen)) return i + 1;
-            return -1;
+            int target = -1;
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < targetMarkers.Count; i++)
+            {
+                var reticle = targetMarkers[i].Root;
+                if (!Hit(reticle, screen)) continue;
+                float distance = ((Vector2)reticle.position - screen).sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                target = i + 1;
+            }
+            return target;
         }
 
         private static bool Hit(RectTransform rect, Vector2 screen) =>
@@ -315,10 +374,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 Root.gameObject.SetActive(false);
                 Release(Root.gameObject);
             }
-            if (font == null) return;
-            foreach (var texture in font.atlasTextures) Release(texture);
-            Release(font.material);
-            Release(font);
         }
 
         private static void Release(UnityEngine.Object item)
@@ -329,7 +384,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public static void Label(Button button, string value) => button.GetComponentInChildren<TMP_Text>().text = value;
         public static void Selected(Button button, bool active) =>
-            button.image.color = active ? new Color32(25, 95, 111, 255) : ButtonColor;
+            button.image.color = active ? new Color32(47, 83, 87, 255) : ButtonColor;
 
         private void BuildMoves(RectTransform row, params CombatMove[] moves)
         {
@@ -421,18 +476,44 @@ namespace WelpTimeToDie.RectanglePrototype
             if (width > 0) layout.preferredWidth = width;
             else layout.flexibleWidth = 1;
             var button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = Image(rect, accent ?? ButtonColor);
-            var colors = button.colors;
-            colors.disabledColor = new Color32(124, 140, 157, 220);
-            colors.highlightedColor = new Color32(218, 243, 255, 255);
-            colors.pressedColor = new Color32(150, 195, 217, 255);
-            button.colors = colors;
+            button.targetGraphic = Image(rect, ButtonColor);
             var label = MakeText(Fill("Label", rect, 2), title, 15);
+            StyleButton(button, label, accent);
+            return button;
+        }
+
+        internal void StyleNavigationButton(Button button)
+        {
+            var rect = (RectTransform)button.transform;
+            rect.sizeDelta = new Vector2(120, 44);
+            var label = button.GetComponentInChildren<TMP_Text>(true);
+            RectTransform labelRect = label.rectTransform;
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = new Vector2(5, 2);
+            labelRect.offsetMax = new Vector2(-5, -2);
+            label.alignment = TextAlignmentOptions.Center;
+            StyleButton(button, label, null);
+        }
+
+        private void StyleButton(Button button, TMP_Text label, Color? accent)
+        {
+            button.targetGraphic.color = accent ?? ButtonColor;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.disabledColor = new Color32(162, 168, 183, 220);
+            colors.highlightedColor = Color.white;
+            colors.selectedColor = new Color32(219, 239, 234, 255);
+            colors.pressedColor = new Color32(163, 193, 194, 255);
+            colors.colorMultiplier = 1;
+            button.colors = colors;
+            label.font = font;
+            label.fontStyle = FontStyles.Normal;
+            label.color = accent.HasValue ? Panel : Text;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
             label.enableAutoSizing = true;
             label.fontSizeMin = 10;
-            label.fontSizeMax = 15;
-            if (accent.HasValue) label.color = Panel;
-            return button;
+            label.fontSizeMax = 14;
         }
 
         private TMP_InputField MakeSeedInput(RectTransform parent)
@@ -472,77 +553,95 @@ namespace WelpTimeToDie.RectanglePrototype
             public readonly RectTransform Root;
             private readonly TMP_Text name, health, intent;
             private readonly RectTransform fill;
+            private readonly Image backing, stripe;
+            private readonly Color accent;
 
-            public FighterCard(ArenaHud hud, Transform parent, string title, Color color, bool showIntent)
+            public FighterCard(ArenaHud hud, Transform parent, string title, Color color, bool player)
             {
                 Root = Rect(title, parent);
-                Image(Root, new Color32(29, 42, 56, 255), false);
-                name = hud.MakeText(At("Name", Root, new Vector2(0, 1), Vector2.one,
-                    new Vector2(4, -22), new Vector2(-4, -2)), title, 15);
+                accent = color;
+                backing = Image(Root, Surface, false);
+                if (player)
+                    stripe = Image(At("Active player", Root, Vector2.zero, Vector2.up, Vector2.zero, new Vector2(3, 0)), color, false);
+                var topLeft = Vector2.up;
+                var topRight = Vector2.one;
+                name = hud.MakeText(At("Name", Root, topLeft, player ? new Vector2(0.61f, 1) : topRight,
+                    new Vector2(player ? 11 : 4, player ? -25 : -16), new Vector2(-4, -3)), title, player ? 16 : 13,
+                    player ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center);
                 name.color = color;
                 name.enableAutoSizing = true;
                 name.fontSizeMin = 10;
-                name.fontSizeMax = 15;
-                health = hud.MakeText(At("HP", Root, Vector2.zero, Vector2.right,
-                    new Vector2(3, showIntent ? 23 : 11), new Vector2(-3, showIntent ? 42 : 32)), "", 13);
+                name.fontSizeMax = player ? 16 : 13;
+                health = hud.MakeText(player
+                    ? At("HP", Root, new Vector2(0.55f, 0), topRight, new Vector2(0, 21), new Vector2(-10, -3))
+                    : At("HP", Root, Vector2.zero, Vector2.right, new Vector2(3, 16), new Vector2(-3, 31)),
+                    "", player ? 20 : 12, player ? TextAlignmentOptions.MidlineRight : TextAlignmentOptions.Center);
                 health.enableAutoSizing = true;
                 health.fontSizeMin = 10;
-                health.fontSizeMax = 13;
+                health.fontSizeMax = player ? 20 : 12;
+                if (player) health.fontStyle = FontStyles.Bold;
                 var track = At("Health track", Root, Vector2.zero, Vector2.right,
-                    new Vector2(6, showIntent ? 18 : 6), new Vector2(-6, showIntent ? 22 : 11));
-                Image(track, new Color32(54, 68, 83, 255), false);
+                    new Vector2(player ? 11 : 6, player ? 8 : 13), new Vector2(player ? -10 : -6, player ? 15 : 16));
+                Image(track, Track, false);
                 fill = Fill("Health fill", track);
                 Image(fill, color, false);
-                if (showIntent)
-                {
-                    var intentRow = At("Intent strip", Root, Vector2.zero, Vector2.right,
-                        new Vector2(2, 1), new Vector2(-2, 17));
-                    Image(intentRow, Panel, false);
-                    intent = hud.MakeText(Fill("Intent", intentRow), "", 12);
-                    intent.enableAutoSizing = true;
-                    intent.fontSizeMin = 9;
-                    intent.fontSizeMax = 12;
-                }
+                var intentRow = player
+                    ? At("Turn status", Root, Vector2.zero, new Vector2(0.55f, 0), new Vector2(11, 17), new Vector2(-4, 33))
+                    : At("Intent strip", Root, Vector2.zero, Vector2.right, new Vector2(2, 0), new Vector2(-2, 13));
+                intent = hud.MakeText(Fill("Intent", intentRow), "", 12,
+                    player ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center);
+                intent.color = MutedText;
+                intent.enableAutoSizing = true;
+                intent.fontSizeMin = 9;
+                intent.fontSizeMax = 12;
             }
 
-            public void Show(RectangleFighter fighter, string status)
+            public void Show(RectangleFighter fighter, string status, bool active = false)
             {
                 name.text = fighter.IsPlayer ? $"{fighter.Name} {fighter.Class}".ToUpperInvariant() : fighter.Name;
-                health.text = $"{fighter.Health:0.##}/{fighter.MaxHealth} HP";
+                health.text = $"{fighter.Health:0.##} / {fighter.MaxHealth} HP";
                 fill.anchorMax = new Vector2(Mathf.Clamp01(fighter.Health / Mathf.Max(1, fighter.MaxHealth)), 1);
-                if (intent != null) intent.text = status;
+                intent.text = status;
+                if (stripe == null) return;
+                stripe.enabled = active;
+                backing.color = active ? Color.Lerp(Surface, accent, 0.08f) : Surface;
             }
         }
 
         private sealed class SpellTargetMarker
         {
             public readonly RectTransform Root;
-            private readonly UnityEngine.UI.Image[] edges;
+            private readonly UnityEngine.UI.Image[] corners = new UnityEngine.UI.Image[8];
+            private readonly UnityEngine.UI.Image background;
             private readonly TMP_Text count;
 
             public SpellTargetMarker(ArenaHud hud)
             {
                 Root = Rect("Target", hud.targetLayer);
                 Root.anchorMin = Root.anchorMax = Vector2.one * 0.5f;
-                edges = new[]
+                background = Image(Fill("Reticle backing", Root), Panel, false);
+                for (int i = 0; i < 4; i++)
                 {
-                    Image(At("Top", Root, Vector2.up, Vector2.one, new Vector2(0, -2), Vector2.zero), Color.white, false),
-                    Image(At("Bottom", Root, Vector2.zero, Vector2.right, Vector2.zero, new Vector2(0, 2)), Color.white, false),
-                    Image(At("Left", Root, Vector2.zero, Vector2.up, Vector2.zero, new Vector2(2, 0)), Color.white, false),
-                    Image(At("Right", Root, Vector2.right, Vector2.one, new Vector2(-2, 0), Vector2.zero), Color.white, false)
-                };
-                var panel = At("Missiles assigned", Root, new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                    new Vector2(-10, 2), new Vector2(10, 23));
-                Image(panel, Panel, false);
-                count = hud.MakeText(Fill("Count", panel), "", 15);
+                    var anchor = new Vector2(i % 2, i / 2);
+                    var inward = Vector2.one - anchor * 2;
+                    var alongX = new Vector2(inward.x * 10, inward.y * 2);
+                    var alongY = new Vector2(inward.x * 2, inward.y * 10);
+                    corners[i * 2] = Image(At("Horizontal bracket", Root, anchor, anchor,
+                        Vector2.Min(Vector2.zero, alongX), Vector2.Max(Vector2.zero, alongX)), Color.white, false);
+                    corners[i * 2 + 1] = Image(At("Vertical bracket", Root, anchor, anchor,
+                        Vector2.Min(Vector2.zero, alongY), Vector2.Max(Vector2.zero, alongY)), Color.white, false);
+                }
+                count = hud.MakeText(Fill("Target status", Root), "+", 18);
+                count.raycastTarget = false;
             }
 
-            public void Show(int assigned, bool showCount)
+            public void Show(int assigned, bool showCount, bool hovered)
             {
-                Color color = assigned > 0 ? new Color32(255, 70, 86, 255) : Color.white;
-                foreach (var edge in edges) edge.color = color;
-                count.transform.parent.gameObject.SetActive(assigned > 0 && showCount);
-                count.text = assigned.ToString();
+                Color color = assigned > 0 ? Amber : hovered ? Color.white : Cyan;
+                foreach (var corner in corners) corner.color = color;
+                background.color = new Color(Panel.r, Panel.g, Panel.b, hovered || assigned > 0 ? 0.78f : 0.42f);
+                count.color = color;
+                count.text = assigned > 0 ? (showCount ? assigned.ToString() : "✓") : "+";
             }
         }
     }

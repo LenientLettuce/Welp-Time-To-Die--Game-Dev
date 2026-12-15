@@ -35,20 +35,30 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        public void Capture(RectangleCombat origin, RectanglePlan plan, PlayerPhysicsAnimator playerRig, RectangleStage stage)
+        public void Capture(RectanglePlan plan, PlayerPhysicsAnimator playerRig, RectangleStage stage)
         {
-            playerRig?.BeginPreview();
-            for (int i = 1; i < FighterCount; i++)
-            {
-                stage.EnemyRig(i)?.BeginPreview();
-                stage.GoblinRig(i)?.BeginPreview();
-            }
+            var opening = plan.Opening;
             try
             {
+                playerRig?.BeginPreview();
+                for (int i = 1; i < FighterCount; i++)
+                {
+                    stage.EnemyRig(i)?.BeginPreview();
+                    stage.GoblinRig(i)?.BeginPreview();
+                }
                 firstImpact = 0;
-                player.Capture(0, origin.Player);
+                playerRig?.Show(opening.Player, opening.Frame, false);
+                playerRig?.Simulate(1f / RectangleStage.PlaybackRate);
+                player.Capture(0, opening.Player);
                 for (int i = 0; i < enemies.Length; i++)
-                    enemies[i]?.Capture(0, i + 1 < origin.Fighters.Count ? origin.DisplayFighter(i + 1) : null);
+                {
+                    if (i + 1 >= opening.Fighters.Count) continue;
+                    var fighter = opening.DisplayFighter(i + 1);
+                    stage.EnemyRig(i + 1)?.Show(fighter, opening.Frame, false);
+                    var humanoid = stage.GoblinRig(i + 1);
+                    humanoid?.Show(fighter, opening.Frame, false);
+                    enemies[i]?.Capture(0, fighter);
+                }
                 for (int i = 0; i < plan.Frames.Count; i++)
                 {
                     var frame = plan.Frames[i];
@@ -83,7 +93,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
         }
 
-        public RectangleCombat Draw(RectangleCombat origin, RectanglePlan plan, float time)
+        public RectangleCombat Draw(RectanglePlan plan, float time, out float blend)
         {
             int count = plan.Frames.Count;
             float duration = Mathf.Max(0.55f, count / PlaybackRate);
@@ -97,14 +107,15 @@ namespace WelpTimeToDie.RectanglePrototype
                 sample = elapsed >= impactTime && elapsed < impactTime + pause
                     ? firstImpact : EaseAroundImpact(sample, firstImpact);
             int index = Mathf.FloorToInt(sample);
-            var frame = index == 0 ? origin : plan.Frames[index - 1];
+            blend = sample - index;
+            var frame = index == 0 ? plan.Opening : plan.Frames[index - 1];
             int next = Mathf.Min(index + 1, count);
             float alpha = Mathf.SmoothStep(0f, 1f, elapsed / StartHold)
                 * (1f - Mathf.SmoothStep(0f, 1f, (elapsed - finish - 0.23f) / (EndHold - 0.23f)));
             bool playerHit = index > 0 && frame.Player.HurtFlash == 4;
             bool contact = playerHit;
             for (int i = 1; i < frame.Fighters.Count; i++) contact |= index > 0 && frame.Fighters[i].HurtFlash == 4;
-            bool playerCue = player.Draw(index, next, sample - index, alpha, playerHit, !contact);
+            bool playerCue = player.Draw(index, next, blend, alpha, !contact);
             for (int i = 0; i < enemies.Length; i++)
             {
                 if (i + 1 >= frame.Fighters.Count)
@@ -114,8 +125,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
                 var fighter = frame.DisplayFighter(i + 1);
                 bool close = Mathf.Abs(frame.Player.X - fighter.X) < 2.4f && Mathf.Abs(frame.Player.Y - fighter.Y) < 1.6f;
-                enemies[i]?.Draw(index, next, sample - index, alpha, index > 0 && fighter.HurtFlash == 4,
-                    !contact && (!close || !playerCue));
+                enemies[i]?.Draw(index, next, blend, alpha, !contact && (!close || !playerCue));
             }
             return frame;
         }
@@ -224,7 +234,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 destination.SetPosition(3, end + Vector3.left * radius);
             }
 
-            public bool Draw(int sample, int next, float blend, float alpha, bool impact, bool showActionCue)
+            public bool Draw(int sample, int next, float blend, float alpha, bool showActionCue)
             {
                 var fighter = fighters[sample];
                 var following = fighters[next];
@@ -241,23 +251,15 @@ namespace WelpTimeToDie.RectanglePrototype
                     destination.startColor = destination.endColor = WithAlpha(tint, 0.90f);
                 }
                 cue.enabled = false;
-                if (impact || showActionCue) DrawCue(fighter, following, blend, alpha, impact);
+                if (showActionCue) DrawCue(fighter, following, blend, alpha);
                 return cue.enabled;
             }
 
-            private void DrawCue(RectangleFighter fighter, RectangleFighter following, float blend, float alpha, bool impact)
+            private void DrawCue(RectangleFighter fighter, RectangleFighter following, float blend, float alpha)
             {
                 if (alpha <= 0f) return;
                 Vector3 feet = Vector3.LerpUnclamped(Feet(fighter), Feet(following), blend);
                 float side = fighter.Facing;
-                if (impact)
-                {
-                    var center = feet + new Vector3(0f, 0.78f);
-                    float size = Mathf.Lerp(0.20f, 0.42f, blend);
-                    SetCue(center, 1f, WithAlpha(Color.white, alpha * (1f - blend)),
-                        new Vector2(-size, 0f), new Vector2(0f, size), new Vector2(size, 0f), new Vector2(0f, -size), new Vector2(-size, 0f));
-                    return;
-                }
                 if (!fighter.IsAlive || fighter.Stun > 0 || RectangleCombat.IsGolemRangedMove(fighter.Move)) return;
                 if (fighter.Move == CombatMove.Block && !fighter.IsWizardPlayer)
                 {
@@ -268,6 +270,8 @@ namespace WelpTimeToDie.RectanglePrototype
 
                 var spec = RectangleCombat.Spec(fighter, fighter.Move);
                 float phase = fighter.Elapsed + blend - spec.Startup;
+                if (fighter.Move == CombatMove.Uppercut || (fighter.Move == CombatMove.Punch && !fighter.IsRoguePlayer) ||
+                    (fighter.IsPlayer && phase >= 0)) return;
                 float anticipation = fighter.Goblin == GoblinRole.None ? 1 : 3;
                 if (spec.Damage == 0 || (spec.Projectile && fighter.Move != CombatMove.ThrowWeapon) ||
                     phase < -anticipation || phase >= spec.Active + 1f) return;
@@ -275,9 +279,6 @@ namespace WelpTimeToDie.RectanglePrototype
                 var strikeColor = WithAlpha(tint, alpha * intensity);
                 switch (fighter.Move)
                 {
-                    case CombatMove.Uppercut:
-                        SetCue(feet, side, strikeColor, new Vector2(0.45f, 0.38f), new Vector2(1.03f, 0.84f), new Vector2(0.97f, 1.63f));
-                        break;
                     case CombatMove.Heavy:
                         SetCue(feet, side, strikeColor, new Vector2(0.42f, 1.65f), new Vector2(1.06f, 1.34f), new Vector2(1.48f, 0.62f));
                         break;

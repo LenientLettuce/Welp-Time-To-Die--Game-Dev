@@ -6,12 +6,131 @@ namespace WelpTimeToDie.RectanglePrototype
 {
     public sealed partial class RectangleCombat
     {
+        private const int HideDetectionFrames = 6;
+        private const float HideSightBlocks = 10;
+        internal const float TauntRadiusBlocks = 8;
+        private const int StompWaveFrames = 7;
+        private float BlockWidth => Terrain?.BlockWidth ?? 1f;
+
+        private bool CanHide(int index)
+        {
+            var rogue = Fighters[index];
+            if (rogue.IsHidden) return false;
+            for (int i = 0; i < Fighters.Count; i++)
+            {
+                var enemy = Fighters[i];
+                if (!enemy.IsAlive || !Opponents(i, index)) continue;
+                Vector2 start = CorePosition(enemy), end = CorePosition(rogue);
+                Vector2 delta = end - start;
+                float range = HideSightBlocks * BlockWidth;
+                // A 100-degree cone centered on the enemy's facing.
+                if (delta.sqrMagnitude <= range * range && delta.normalized.x * enemy.Facing >= 0.643f &&
+                    (Terrain == null || Terrain.ClipBeam(start, end) == end)) return false;
+            }
+            return true;
+        }
+
+        private void UpdateHiddenFighters()
+        {
+            for (int i = 0; i < Fighters.Count; i++)
+            {
+                var rogue = Fighters[i];
+                if (!rogue.IsAlive || !rogue.IsHidden) continue;
+                if (rogue.CloseObserverFrames.Length < Fighters.Count)
+                    Array.Resize(ref rogue.CloseObserverFrames, Fighters.Count);
+                for (int j = 0; j < Fighters.Count; j++)
+                {
+                    var observer = Fighters[j];
+                    Vector2 start = CorePosition(observer), end = CorePosition(rogue);
+                    // Measure the gap between bodies so large enemies can detect a Rogue near their feet.
+                    float gapX = Mathf.Max(0, Mathf.Abs(observer.X - rogue.X) - observer.HalfWidth - rogue.HalfWidth);
+                    float gapY = Mathf.Max(0, Mathf.Max(observer.Y - rogue.Y - rogue.BodyHeight,
+                        rogue.Y - observer.Y - observer.BodyHeight));
+                    bool inRange = gapX * gapX + gapY * gapY <= BlockWidth * BlockWidth;
+                    bool close = observer.IsAlive && Opponents(j, i) && inRange &&
+                        (Terrain == null || Terrain.ClipBeam(start, end) == end);
+                    if (!close) rogue.CloseObserverFrames[j] = 0;
+                    else if (++rogue.CloseObserverFrames[j] >= HideDetectionFrames)
+                    {
+                        Reveal(rogue);
+                        LastEvent = $"{observer.Name} detected {rogue.Name}.";
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static void Reveal(RectangleFighter fighter)
+        {
+            fighter.IsHidden = false;
+            Array.Clear(fighter.CloseObserverFrames, 0, fighter.CloseObserverFrames.Length);
+        }
+
+        private static bool IsDodgingPhysical(RectangleFighter fighter) =>
+            fighter.Move == CombatMove.Dodge && fighter.Stun == 0 && fighter.Elapsed >= 1 && fighter.Elapsed <= 6;
+
+        private static float KnockbackWeight(RectangleFighter target) =>
+            target.IsGolem ? 1.75f : target.Goblin == GoblinRole.Shield ? 0.8f :
+            target.Goblin != GoblinRole.None ? 0.6f : 1f;
+
+        private void CastTaunt(int index)
+        {
+            var center = CorePosition(Fighters[index]);
+            float radius = TauntRadiusBlocks * BlockWidth;
+            for (int i = 0; i < Fighters.Count; i++)
+            {
+                var enemy = Fighters[i];
+                if (!enemy.IsAlive || !Opponents(index, i) || (CorePosition(enemy) - center).sqrMagnitude > radius * radius)
+                    continue;
+                enemy.TauntedBy = index;
+                enemy.TauntedUntil = Frame + FramesPerSecond;
+            }
+            LastEvent = $"{Fighters[index].Name} taunted nearby enemies.";
+        }
+
+        internal Vector2 StompTip(RectangleFighter fighter, int direction, int? elapsed = null)
+        {
+            var spec = Spec(fighter, CombatMove.Stomp);
+            float travel = spec.Reach * BlockWidth * Mathf.Clamp01(((elapsed ?? fighter.Elapsed) - spec.Startup + 1f) / StompWaveFrames);
+            float x = fighter.StompOrigin.x + direction * travel;
+            return Terrain?.GroundWaveTip(fighter.StompOrigin, x) ??
+                new Vector2(Mathf.Clamp(x, 0, Width), fighter.StompOrigin.y);
+        }
+
+        private void CollectStompHits(int index, MoveSpec spec, List<Hit> hits)
+        {
+            var attacker = Fighters[index];
+            if (attacker.Elapsed == spec.Startup)
+            {
+                if (!attacker.IsGrounded) { EndMove(attacker); return; }
+                attacker.StompOrigin = new Vector2(attacker.X, attacker.Y);
+                LastEvent = $"{attacker.Name} sent a shockwave along the ground.";
+            }
+            if (attacker.Elapsed < spec.Startup || attacker.Elapsed >= spec.Startup + StompWaveFrames) return;
+            for (int i = 0; i < Fighters.Count; i++)
+            {
+                var target = Fighters[i];
+                if (!target.IsAlive || !target.IsGrounded || !Opponents(index, i) || (attacker.HitTargets & (1 << i)) != 0)
+                    continue;
+                int direction = target.X < attacker.StompOrigin.x ? -1 : 1;
+                var tip = StompTip(attacker, direction);
+                if ((target.X - tip.x) * direction > 0) continue;
+                Vector2 floor = Terrain?.GroundWaveTip(attacker.StompOrigin, target.X) ??
+                    new Vector2(target.X, attacker.StompOrigin.y);
+                Vector2 groundClearance = Vector2.up * 0.12f;
+                if (Mathf.Abs(floor.y - target.Y) > 0.12f ||
+                    ShieldAt(attacker.StompOrigin + groundClearance, floor + groundClearance, out _) >= 0) continue;
+                attacker.HitTargets |= 1 << i;
+                hits.Add(new Hit { Attacker = index, Target = i, Spec = spec, Direction = direction, GroundWave = true, DirectPhysical = true });
+            }
+        }
+
         internal static int MissileCastFrames(int count) => 7 + 3 * (Math.Max(1, count) - 1);
 
         public bool CanTargetSpell(int caster, int target)
         {
             if (caster < 0 || caster >= Fighters.Count || target < 0 || target >= Fighters.Count ||
-                !Opponents(caster, target) || !Fighters[caster].IsAlive || !Fighters[target].IsAlive) return false;
+                !Opponents(caster, target) || !Fighters[caster].IsAlive || !Fighters[target].IsAlive || Fighters[target].IsHidden) return false;
             var start = CorePosition(Fighters[caster]);
             var end = CorePosition(Fighters[target]);
             return Terrain == null || Terrain.ClipBeam(start, end) == end;
@@ -81,7 +200,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 var direction = (CorePosition(Fighters[target]) - start).normalized;
                 float angle = (i - (caster.SpellTargets.Length - 1) * 0.5f) * 25f;
                 direction = Quaternion.Euler(0, 0, angle) * direction;
-                int damage = 2 + (int)(NextCombatRoll() % 3);
+                int damage = 1 + (int)(NextCombatRoll() % 2);
                 Projectiles.Add(new RectangleProjectile
                 {
                     Owner = index, MissileTarget = target, X = start.x, Y = start.y,
@@ -95,26 +214,63 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             var caster = Fighters[index];
             var center = CorePosition(caster);
-            spellBursts.Add((center, Frame, false));
+            spellBursts.Add((center, Frame, false, index));
             for (int i = 1; i < Fighters.Count; i++)
             {
                 if (!CanTargetSpell(index, i)) continue;
                 var target = Fighters[i];
                 var offset = CorePosition(target) - center;
                 if (offset.sqrMagnitude > ArcanePushRadius * ArcanePushRadius) continue;
-                SetForwardSpeed(target, offset.x < 0 ? -1 : 1, Mathf.Lerp(6, 23, caster.Power));
-                target.VelocityY = Mathf.Max(target.VelocityY, Mathf.Lerp(2, 7, caster.Power));
+                float weight = KnockbackWeight(target);
+                target.RepelledBy = index;
+                target.RepelledDirection = offset.x < 0 ? -1 : 1;
+                SetForwardSpeed(target, target.RepelledDirection, Mathf.Lerp(24, 43, caster.Power) / weight);
+                target.VelocityY = Mathf.Max(target.VelocityY, Mathf.Lerp(6, 13, caster.Power) / weight);
             }
             LastEvent = "Arcane Push sent a shockwave outward.";
         }
 
+        private void ReflectPhysicalShot(RectangleProjectile shot, float dt)
+        {
+            Vector2 start = new Vector2(shot.X, shot.Y);
+            Vector2 velocity = new Vector2(shot.VelocityX, shot.VelocityY);
+            foreach (var burst in spellBursts)
+            {
+                if (burst.IsFireball || !Opponents(burst.Owner, shot.Owner)) continue;
+                Vector2 toward = burst.Center - start;
+                if (Vector2.Dot(toward, velocity) <= 0) continue;
+                float time = Mathf.Clamp(Vector2.Dot(toward, velocity) / Mathf.Max(0.001f, velocity.sqrMagnitude), 0, dt);
+                Vector2 contact = start + velocity * time;
+                if ((burst.Center - contact).sqrMagnitude > ArcanePushRadius * ArcanePushRadius ||
+                    (Terrain != null && Terrain.ClipBeam(burst.Center, contact) != contact)) continue;
+                ReflectFrom(shot, burst.Owner);
+                return;
+            }
+        }
+
+        private void ReflectFrom(RectangleProjectile shot, int wizard)
+        {
+            if (!Opponents(wizard, shot.Owner)) return;
+            if (shot.AppearanceOwner < 0) shot.AppearanceOwner = shot.Owner;
+            if (shot.WeaponRangeLeft > 0)
+            {
+                var shooter = CorePosition(Fighters[shot.Owner]);
+                float returnDistance = (shooter - new Vector2(shot.X, shot.Y)).magnitude;
+                shot.WeaponRangeLeft = Mathf.Max(shot.WeaponRangeLeft, returnDistance + 2);
+            }
+            shot.Owner = wizard;
+            shot.VelocityX = -shot.VelocityX;
+            shot.VelocityY = -shot.VelocityY;
+            LastEvent = "Arcane Push reflected a projectile.";
+        }
+
         internal static bool IsBlink(RectangleFighter fighter) => fighter.IsWizardPlayer &&
-            (fighter.Move == CombatMove.Dash || fighter.Move == CombatMove.Backstep);
+            fighter.Move == CombatMove.Backstep;
 
         private void Teleport(RectangleFighter fighter)
         {
             var start = new Vector2(fighter.X, fighter.Y);
-            float distance = (fighter.Move == CombatMove.Dash ? 8f : 6f) * fighter.Power;
+            float distance = 6f * fighter.Power;
             var delta = new Vector2(fighter.AimX, fighter.AimY) * distance;
             Vector2 end = start + delta;
             end = Terrain != null ? Terrain.ClipBlink(start, end, fighter)
@@ -157,7 +313,7 @@ namespace WelpTimeToDie.RectanglePrototype
             else
             {
                 var target = Fighters[shot.MissileTarget];
-                if (!target.IsAlive || !Opponents(shot.Owner, shot.MissileTarget)) return true;
+                if (!target.IsAlive || target.IsHidden || !Opponents(shot.Owner, shot.MissileTarget)) return true;
                 var desired = (CorePosition(target) - start).normalized * 22;
                 velocity = Vector2.Lerp(velocity, desired, Mathf.Min(1, 18 * dt)).normalized * 22;
             }
@@ -175,24 +331,39 @@ namespace WelpTimeToDie.RectanglePrototype
             bool collided = wall != end || terrainEnd != end;
             float limit = collided ? Mathf.Clamp01(Mathf.Min(Vector2.Dot(terrainEnd - start, delta),
                 Vector2.Dot(wall - start, delta)) / delta.sqrMagnitude) : 1;
+            int shield = ShieldAt(start, start + delta * limit, out float shieldFraction);
+            if (shield >= 0) limit *= shieldFraction;
             if (!shot.IsFireball)
             {
                 var target = Fighters[shot.MissileTarget];
-                if (SpellIntersects(start, delta, target, limit, out _))
+                if (SpellIntersects(start, delta, target, limit, out float entry))
                 {
                     hits.Add(new Hit { Attacker = shot.Owner, Target = shot.MissileTarget, Spec = shot.Spec,
-                        Direction = velocity.x < 0 ? -1 : 1, MagicMissile = true });
+                        Direction = velocity.x < 0 ? -1 : 1, MagicMissile = true, Contact = start + delta * entry });
+                    return true;
+                }
+                if (shield >= 0)
+                {
+                    hits.Add(new Hit { Attacker = shot.Owner, Target = shield, Spec = shot.Spec, MiniShield = true });
                     return true;
                 }
             }
             else
             {
+                bool hitShield = shield >= 0;
                 for (int i = 0; i < Fighters.Count; i++)
                 {
                     if (i == shot.Owner || !Fighters[i].IsAlive ||
                         !SpellIntersects(start, delta, Fighters[i], limit, out float entry)) continue;
                     limit = entry;
+                    hitShield = false;
                     collided = true;
+                }
+                if (hitShield)
+                {
+                    // Keep the blast on the incoming side of the barrier.
+                    ExplodeFireball(shot, start + delta * limit - delta.normalized * 0.003f, hits);
+                    return true;
                 }
                 if (collided)
                 {
@@ -227,17 +398,26 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void ExplodeFireball(RectangleProjectile shot, Vector2 center, List<Hit> hits)
         {
-            spellBursts.Add((center, Frame, true));
+            spellBursts.Add((center, Frame, true, shot.Owner));
             for (int i = 0; i < Fighters.Count; i++)
             {
                 var target = Fighters[i];
+                if (ShieldActive(target))
+                {
+                    var bounds = target.MiniShieldBounds;
+                    Vector2 nearest = new Vector2(Clamp(center.x, bounds.xMin, bounds.xMax), Clamp(center.y, bounds.yMin, bounds.yMax));
+                    if ((nearest - center).sqrMagnitude <= FireballRadius * FireballRadius)
+                        hits.Add(new Hit { Attacker = shot.Owner, Target = i, Spec = shot.Spec, MiniShield = true });
+                }
                 if (!target.IsAlive) continue;
                 var closest = new Vector2(Clamp(center.x, target.X - target.HalfWidth, target.X + target.HalfWidth),
                     Clamp(center.y, target.Y, target.Y + target.BodyHeight));
-                if ((closest - center).sqrMagnitude > FireballRadius * FireballRadius) continue;
+                if ((closest - center).sqrMagnitude > FireballRadius * FireballRadius ||
+                    ShieldAt(center, CorePosition(target), out _) >= 0) continue;
                 var spec = shot.Spec;
-                spec.Push = 16;
-                spec.Launch = 6;
+                float falloff = Mathf.Clamp01((closest - center).magnitude / FireballRadius);
+                spec.Push = Mathf.Lerp(26, 15, falloff);
+                spec.Launch = Mathf.Lerp(10, 5, falloff);
                 hits.Add(new Hit { Attacker = shot.Owner, Target = i, Spec = spec,
                     Direction = target.X < center.x ? -1 : 1, FireballBlast = true });
             }

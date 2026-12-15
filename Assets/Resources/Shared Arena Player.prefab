@@ -48,7 +48,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: WelpTimeToDie.RectanglePrototype::WelpTimeToDie.RectanglePrototype.RectangleArena
   stage: {fileID: 1687914100}
-  hudFont: {fileID: 12800000, guid: 710a145e91c04faf91c336f8e50ec6bb, type: 3}
+  hudFont: {fileID: 11400000, guid: 107f54a7f290cbd42b9f7d567a32af64, type: 2}
 --- !u!114 &1687914100
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -26,13 +26,13 @@ namespace WelpTimeToDie.RectanglePrototype
 
             if (shownPlan != plan)
             {
-                stage.PreparePreview(world, plan);
+                stage.PreparePreview(plan);
                 shownPlan = plan;
                 elapsed = 0f;
             }
             else elapsed += deltaTime;
 
-            var future = stage.DrawPreview(world, shownPlan, elapsed);
+            var future = stage.DrawPreview(shownPlan, elapsed);
             if (terrain == null || future.Terrain == null) return;
 
             int revision = future.Terrain.State.Revision == world.Terrain.State.Revision ? -1 : future.Terrain.State.Revision;

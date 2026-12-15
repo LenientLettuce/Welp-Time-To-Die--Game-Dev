@@ -58,6 +58,8 @@ namespace WelpTimeToDie.RectanglePrototype
         private const float VelocitySmoothing = 0.12f; 
         private static readonly Color HurtTint = new Color(1f, 0.55f, 0.55f);
         private static readonly Color DeadTint = new Color(0.5f, 0.5f, 0.55f);
+        internal static readonly Color RogueTint = new Color(0.48f, 0.88f, 0.73f);
+        internal static readonly Color HiddenTint = new Color(0.62f, 0.66f, 0.66f);
         internal static readonly Color WizardTint = new Color(0.75f, 0.42f, 1f);
         private Material wizardMaterial;
         private Material[] originalMaterials;
@@ -136,6 +138,15 @@ namespace WelpTimeToDie.RectanglePrototype
             if (!EnsureRig()) return;
             PlaceAtFeet(new Vector2(fighter.X, fighter.Y), fighter.Facing);
 
+            if (fighter.IsPlayer)
+            {
+                float phase = fighter.Move == CombatMove.Dodge ? fighter.Elapsed / 8f : 0;
+                var rotation = Quaternion.Euler(0, 0, -fighter.Facing * 360 * phase);
+                Vector3 pivot = Vector3.up * 0.55f;
+                transform.rotation = rotation;
+                transform.position += pivot - rotation * pivot;
+            }
+
             bool discontinuity = lastFrame < 0 || frame < lastFrame;
             if (discontinuity)
             {
@@ -157,6 +168,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 ? (!fighter.IsAlive ? WizardTint * new Color(0.55f, 0.55f, 0.55f) :
                     fighter.HurtFlash > 0 ? Color.Lerp(WizardTint, Color.white, 0.55f) : WizardTint)
                 : (!fighter.IsAlive ? DeadTint : fighter.HurtFlash > 0 ? HurtTint : Color.white);
+            if (fighter.IsRoguePlayer && fighter.IsAlive)
+                tint = fighter.HurtFlash > 0 ? HurtTint : fighter.IsHidden ? HiddenTint : RogueTint;
             if (preview) tint.a = 0.65f;
             foreach (var part in parts)
             {
@@ -205,8 +218,9 @@ namespace WelpTimeToDie.RectanglePrototype
 
         public void ResetRig() { lastFrame = -1; lastHitFrame = -1; hasRootSample = false; }
         
-        private float[] savedState;
+        [NonSerialized] private float[] savedState;
         private Vector3 savedRootPosition, savedLastRoot, savedScale;
+        private Quaternion savedRootRotation;
         private Vector2 savedVelocity, savedAcceleration;
         private bool savedHasSample, savedAlive, savedWeaponVisible;
         private int savedFrame, savedHit, savedDeathSide;
@@ -230,6 +244,7 @@ namespace WelpTimeToDie.RectanglePrototype
             savedFootwork = footwork;
             
             savedRootPosition = transform.position; savedScale = transform.localScale; savedLastRoot = lastRootPosition;
+            savedRootRotation = transform.rotation;
             savedVelocity = rootVelocity; savedAcceleration = rootAcceleration; savedHasSample = hasRootSample; savedAlive = wasAlive;
             savedFrame = lastFrame; savedHit = lastHitFrame; savedDeathSide = deathSide;
             savedWeaponVisible = goblinWeapon != null && goblinWeapon.gameObject.activeSelf;
@@ -254,6 +269,7 @@ namespace WelpTimeToDie.RectanglePrototype
             footwork = savedFootwork;
             
             transform.position = savedRootPosition; transform.localScale = savedScale; lastRootPosition = savedLastRoot;
+            transform.rotation = savedRootRotation;
             rootVelocity = savedVelocity; rootAcceleration = savedAcceleration; hasRootSample = savedHasSample; wasAlive = savedAlive;
             lastFrame = savedFrame; lastHitFrame = savedHit; deathSide = savedDeathSide;
             for (int i = 0; i < parts.Length; i++) parts[i].color = savedColors[i];
@@ -268,7 +284,8 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 lastHitFrame = frame;
                 float direction = Mathf.Abs(fighter.VelocityX) > 0.1f ? Mathf.Sign(fighter.VelocityX) : -fighter.Facing;
-                ApplyHit(direction, fighter.Stun > 0 || !fighter.IsAlive ? 1f : 0.45f);
+                float strength = fighter.Stun > 0 || !fighter.IsAlive ? 1f : 0.45f;
+                ApplyHit(direction, Mathf.Max(strength, Mathf.InverseLerp(2f, 22f, Mathf.Abs(fighter.VelocityX))));
             }
             if (wasAlive && !fighter.IsAlive)
             {

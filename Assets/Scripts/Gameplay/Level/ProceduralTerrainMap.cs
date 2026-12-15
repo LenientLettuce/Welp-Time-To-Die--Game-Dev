@@ -20,6 +20,13 @@ namespace WelpTimeToDie.Levels
         public TerrainFeatureController Features { get; private set; }
         public TerrainHeightMap HeightMap { get; private set; }
         public LevelLayout Layout => GetComponent<LevelLayout>();
+
+        public Sprite GroundSpriteAt(Vector2 point)
+        {
+            if (terrainRenderer == null) return null;
+            var tilemap = terrainRenderer.Tilemap;
+            return tilemap.GetSprite(tilemap.WorldToCell(point));
+        }
         public string CurrentSeed => currentSeed;
         public event Action Generated;
 
