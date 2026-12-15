@@ -179,7 +179,7 @@ namespace WelpTimeToDie.LevelFlow
                     Label(card, "Mustafa Hussain", 58, 23, Lavender);
                     Label(card, "Syed Muhammad Abbas", 20, 23, Lavender);
                     Label(card, "Erum Naushad", -18, 23, Lavender);
-                    Label(card, "Built with Unity and TextMesh Pro", -87, 19, Lavender);
+                    Label(card, "Built with Unity", -87, 19, Lavender);
                     first = Option(card, "Asset licenses", 0, -160, 370, () => Open(Page.Licenses));
                     Option(card, "Back", 0, -219, 370, Back);
                     break;
@@ -264,7 +264,9 @@ namespace WelpTimeToDie.LevelFlow
             var content = Node("License text", viewport, 0, 0, 548, 270);
             var text = content.gameObject.AddComponent<TextMeshProUGUI>();
             text.font = menuFont;
-            text.fontSize = 18;
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 14;
+            text.fontSizeMax = 18;
             text.color = Lavender;
             text.richText = false;
             text.text = Resources.Load<TextAsset>("AssetNotices").text;

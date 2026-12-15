@@ -45,6 +45,8 @@ namespace WelpTimeToDie.Tests
             Press("Game menus/Credits");
             Press("Game menus/Menu overlay/Menu card/Asset licenses");
             Assert.That(GameObject.Find("License text"), Is.Not.Null);
+            Canvas.ForceUpdateCanvases();
+            AssertTextFits(GameObject.Find("License text").GetComponent<TMPro.TMP_Text>());
             Assert.That(Resources.Load<TextAsset>("AssetNotices").text, Does.Contain("Pixelify Sans"));
             Press("Game menus/Menu overlay/Menu card/Back to credits");
             Press("Game menus/Menu overlay/Menu card/Back");
@@ -166,12 +168,47 @@ namespace WelpTimeToDie.Tests
             RectangleArena.TwoPlayers = false;
         }
 
+        internal static void AssertTextFits(TMPro.TMP_Text label)
+        {
+            label.ForceMeshUpdate();
+            Assert.IsFalse(label.isTextTruncated || label.isTextOverflowing,
+                $"{label.transform.parent.name}/{label.name} does not fit: {label.text}");
+        }
+
+        [UnityTest]
+        public IEnumerator CombatLabelsAndResultFit()
+        {
+            yield return SceneManager.LoadSceneAsync(MainScene);
+            yield return null;
+            var hud = GameObject.Find("Combat HUD");
+            Canvas.ForceUpdateCanvases();
+            foreach (var label in hud.GetComponentsInChildren<TMPro.TMP_Text>())
+                if (!string.IsNullOrEmpty(label.text)) AssertTextFits(label);
+
+            var details = hud.transform.Find("Encounter result/Result card/Outcome details").GetComponent<TMPro.TMP_Text>();
+            details.transform.parent.parent.gameObject.SetActive(true);
+            Canvas.ForceUpdateCanvases();
+            foreach (string message in new[] {
+                "You defeated the Boss Mage and cleared the run.",
+                "You defeated the training golem together!",
+                "Both golems fell. You finished with 17.25 HP.",
+                "You fell before completing the run."
+            })
+            {
+                details.text = message;
+                AssertTextFits(details);
+            }
+            details.transform.parent.parent.gameObject.SetActive(false);
+        }
+
         private static IEnumerator FinishGuide(int expected)
         {
             for (int i = 0; i < expected; i++)
             {
                 var next = GameObject.Find("Controls guide/Tip/Next");
                 Assert.That(next, Is.Not.Null, $"Missing tutorial step {i + 1}");
+                Canvas.ForceUpdateCanvases();
+                AssertTextFits(next.transform.parent.Find("Instructions").GetComponent<TMPro.TMP_Text>());
                 next.GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
                 yield return null;
             }

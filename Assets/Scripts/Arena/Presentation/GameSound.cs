@@ -7,7 +7,7 @@ namespace WelpTimeToDie.RectanglePrototype
     {
         private static GameSound current;
         private SoundBank bank;
-        private AudioSource buttons, music, footstep;
+        private AudioSource buttons, music, footstep, fire;
         private const float ClickGain = 0.65f, ActorGain = 0.8f, MusicGain = 0.32f;
         public enum Channel { Music, Effects }
 
@@ -31,6 +31,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 return;
             }
             current.buttons.volume = ClickGain * gain;
+            current.fire.volume = gain;
             if (current.footstep != null) current.footstep.volume = ActorGain * gain;
             foreach (var source in current.actors) source.volume = current.EffectVolume(source.clip, gain);
         }
@@ -45,6 +46,9 @@ namespace WelpTimeToDie.RectanglePrototype
             current = host.AddComponent<GameSound>();
             current.bank = Resources.Load<SoundBank>("SoundBank");
             current.buttons = current.Source(ClickGain * Gain(Channel.Effects));
+            current.fire = current.Source(Gain(Channel.Effects));
+            current.fire.clip = current.bank.fire;
+            current.fire.priority = 64;
             var music = current.music = current.Source(MusicGain * Gain(Channel.Music));
             music.clip = current.bank.Music(scene.name);
             music.loop = true;
@@ -66,17 +70,26 @@ namespace WelpTimeToDie.RectanglePrototype
 
         // The golem impact peaks much louder than the other effects.
         private float EffectVolume(AudioClip clip, float gain) =>
-            gain * (clip == bank.golem ? 0.26f : clip == bank.fire || clip == bank.gundam ? 1f : ActorGain);
+            gain * (clip == bank.golem ? 0.26f : clip == bank.gundam ? 1f : ActorGain);
 
         // Only committed frames reach here. Each fighter can interrupt its own sound.
         internal static void Resolve(RectangleCombat frame)
         {
             if (current == null) return;
+            bool firePlayed = false;
             for (int i = 0; i < frame.Fighters.Count; i++)
             {
                 var fighter = frame.Fighters[i];
                 var clip = current.bank.Action(fighter, fighter.MoveCue);
                 if (clip == null) continue;
+                // Let the full burst ring out across follow-up moves. Two simultaneous
+                // casts share one burst to avoid doubling the same waveform.
+                if (clip == current.bank.fire)
+                {
+                    if (!firePlayed) current.fire.PlayOneShot(clip);
+                    firePlayed = true;
+                    continue;
+                }
                 float gain = Gain(Channel.Effects);
                 if (clip == current.bank.golemwalk)
                 {

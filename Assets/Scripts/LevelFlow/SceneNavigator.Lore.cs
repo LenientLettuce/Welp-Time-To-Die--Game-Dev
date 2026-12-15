@@ -10,7 +10,7 @@ namespace WelpTimeToDie.LevelFlow
         [SerializeField] GameObject loreHero, loreGoblin, loreGolem, loreTrap, loreBoss;
         enum Chapter { Story, Enemies, Heroes }
         static readonly string[] Chapters = { "The Story", "Enemies", "Playable Characters" };
-        static readonly string[] Monsters = { "Goblins", "Golems", "Traps", "The Bad Wizard" };
+        static readonly string[] Monsters = { "Goblins", "Golems", "Gundam", "The Bad Wizard" };
         static readonly string[] Heroes = { "The Barbarian", "The Wizard", "The Rogue" };
         static readonly FighterClass[] Classes = { FighterClass.Barbarian, FighterClass.Wizard, FighterClass.Rogue };
         static readonly Color32 Wine = new Color32(118, 43, 65, 255);

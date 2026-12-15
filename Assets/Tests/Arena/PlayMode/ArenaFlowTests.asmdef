@@ -1,6 +1,6 @@
 {
     "name": "WelpTimeToDie.Arena.PlayMode.Tests",
-    "references": ["WelpTimeToDie.RectanglePrototype", "WelpTimeToDie.Gameplay"],
+    "references": ["WelpTimeToDie.RectanglePrototype", "WelpTimeToDie.Gameplay", "Unity.TextMeshPro"],
     "optionalUnityReferences": ["TestAssemblies"],
     "autoReferenced": false
 }

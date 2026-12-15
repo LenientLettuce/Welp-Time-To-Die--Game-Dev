@@ -10,6 +10,13 @@ namespace WelpTimeToDie.Tests
 {
     public sealed class PresentationTests
     {
+        static void CheckMenuText()
+        {
+            Canvas.ForceUpdateCanvases();
+            foreach (var text in GameObject.Find("Game menus").GetComponentsInChildren<TMPro.TMP_Text>())
+                ArenaFlowTests.AssertTextFits(text);
+        }
+
         [UnityTest]
         public IEnumerator LorePagesShowOneAnimatedPortraitAndCloseCleanly()
         {
@@ -17,11 +24,13 @@ namespace WelpTimeToDie.Tests
             yield return null;
             void Press(string name) => GameObject.Find(name).GetComponent<Button>().onClick.Invoke();
             Press("Game menus/Lore");
+            CheckMenuText();
             Assert.IsNotNull(GameObject.Find("Passage"));
-            foreach (var name in new[] { "Enemies", "Golems", "Traps", "The Bad Wizard",
+            foreach (var name in new[] { "Enemies", "Golems", "Gundam", "The Bad Wizard",
                 "Playable Characters", "The Wizard", "The Rogue" })
             {
                 Press(name);
+                CheckMenuText();
                 var story = GameObject.Find("The Story").GetComponent<Button>();
                 Assert.AreEqual(story.colors.normalColor, story.targetGraphic.canvasRenderer.GetColor(),
                     "Inactive tabs must already have their final tint on the frame they appear.");
@@ -59,6 +68,7 @@ namespace WelpTimeToDie.Tests
                 yield return SceneManager.LoadSceneAsync("LevelSelect");
                 yield return null;
                 Press("Game menus/Audio");
+                CheckMenuText();
                 Volume(music).value = 43;
                 Volume(effects).value = 62;
                 Press(effects + "Mute");
@@ -67,6 +77,7 @@ namespace WelpTimeToDie.Tests
                 yield return null;
                 Press("Pause  [Esc]");
                 Press(card + "Audio");
+                CheckMenuText();
                 Assert.AreEqual(43, Volume(music).value);
                 Assert.AreEqual(62, Volume(effects).value);
                 var sources = Object.FindFirstObjectByType<GameSound>().GetComponents<AudioSource>();
@@ -117,6 +128,38 @@ namespace WelpTimeToDie.Tests
             Assert.AreEqual("level1", bank.Music("Main").name);
             Assert.AreEqual("boss", bank.Music("FinalBoss").name);
             Assert.AreEqual("click", bank.click.name);
+        }
+
+        [UnityTest]
+        public IEnumerator FirePlaysDuringCommittedWizardAndRogueMoves()
+        {
+            var previous = RectangleArena.FirstClass;
+            bool duo = RectangleArena.TwoPlayers;
+            try
+            {
+                RectangleArena.TwoPlayers = false;
+                foreach (var hero in new[] { FighterClass.Wizard, FighterClass.Rogue })
+                {
+                    RectangleArena.FirstClass = hero;
+                    yield return SceneManager.LoadSceneAsync("Main");
+                    yield return null;
+                    var arena = Object.FindFirstObjectByType<RectangleArena>();
+                    var sources = Object.FindFirstObjectByType<GameSound>().GetComponents<AudioSource>();
+                    var fire = System.Array.Find(sources, s => s.clip == Resources.Load<SoundBank>("SoundBank").fire);
+                    Assert.AreEqual(hero, arena.World.Player.Class);
+                    arena.Select(CombatMove.Special);
+                    Assert.IsFalse(fire.isPlaying);
+                    int release = RectangleCombat.Spec(arena.World.Player, CombatMove.Special).Startup;
+                    for (int i = 0; i < release; i++) arena.StepFrame();
+                    Assert.AreEqual(CombatMove.Special, arena.World.Player.MoveCue);
+                    Assert.IsTrue(fire.isPlaying, hero.ToString());
+                }
+            }
+            finally
+            {
+                RectangleArena.FirstClass = previous;
+                RectangleArena.TwoPlayers = duo;
+            }
         }
 
         [TestCase(FighterClass.Wizard)]

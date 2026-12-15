@@ -83,6 +83,7 @@ namespace WelpTimeToDie.RectanglePrototype
             AimRight = MakeButton(actions, "Right >", width: 70);
             Preview = MakeButton(actions, "[x] Preview", width: 126);
             Feedback = MakeText(Rect("Action status", actions), "", 14, TextAlignmentOptions.Center);
+            Feedback.textWrappingMode = TextWrappingModes.Normal;
             Layout(Feedback.rectTransform).flexibleWidth = 1;
             Go = MakeButton(actions, "Execute move >", Cyan, 155);
             var options = Strip(Footer, "Options", 2, 20);
@@ -146,11 +147,13 @@ namespace WelpTimeToDie.RectanglePrototype
             Result = overlay.gameObject;
             Image(overlay, new Color32(8, 13, 20, 199));
             Vector2 middle = Vector2.one * 0.5f;
-            var result = PanelAt("Result card", overlay, middle, middle, new Vector2(-214, -94), new Vector2(214, 94));
+            var result = PanelAt("Result card", overlay, middle, middle, new Vector2(-254, -105), new Vector2(254, 105));
             ResultTitle = MakeText(At("Outcome", result, Vector2.up, Vector2.one,
                 new Vector2(10, -70), new Vector2(-10, -15)), "", 44);
             ResultDetails = MakeText(At("Outcome details", result, Vector2.up, Vector2.one,
-                new Vector2(14, -116), new Vector2(-14, -70)), "", 16);
+                new Vector2(18, -141), new Vector2(-18, -70)), "", 16);
+            ResultDetails.textWrappingMode = TextWrappingModes.Normal;
+            ResultDetails.fontSizeMin = 14;
             var endActions = Strip(result, "End actions", 18, 34);
             Rematch = MakeButton(endActions, "Fight again", Cyan);
             ContinueLevel = MakeButton(endActions, "Level Select");
@@ -230,6 +233,7 @@ namespace WelpTimeToDie.RectanglePrototype
             var message = MakeText(At("Instructions", card, Vector2.zero, Vector2.one,
                 new Vector2(14, 46), new Vector2(-14, -8)), "", 17);
             message.textWrappingMode = TextWrappingModes.Normal;
+            message.fontSizeMin = 13;
             var next = MakeButton(card, "Next", Cyan);
             var rect = (RectTransform)next.transform;
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0);
@@ -466,7 +470,9 @@ namespace WelpTimeToDie.RectanglePrototype
             label.text = value;
             label.alignment = alignment;
             label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.overflowMode = TextOverflowModes.Ellipsis;
+            label.enableAutoSizing = true;
+            label.fontSizeMax = size;
+            label.fontSizeMin = Mathf.Min(size, 10);
             label.raycastTarget = false;
             return label;
         }
@@ -530,6 +536,8 @@ namespace WelpTimeToDie.RectanglePrototype
             viewport.gameObject.AddComponent<RectMask2D>();
             input.textViewport = viewport;
             input.textComponent = MakeText(Fill("Seed text", viewport), "", 14, TextAlignmentOptions.MidlineLeft);
+            // The input field scrolls its editable value inside the viewport.
+            input.textComponent.enableAutoSizing = false;
             input.placeholder = MakeText(Fill("Seed placeholder", viewport), "Seed", 14, TextAlignmentOptions.MidlineLeft);
             return input;
         }
