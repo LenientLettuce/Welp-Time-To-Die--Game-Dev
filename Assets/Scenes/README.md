@@ -1,17 +1,11 @@
 # Level flow
 
-The game starts in `LevelSelect.unity` in builds and interactive Editor Play Mode.
-Choose a level, then select Solo or Two Players and a class for each player.
-Credits and Audio are available on the title screen and in the pause menu.
-
-Press **Esc** or use **Pause** to freeze combat and camera input. Resume continues
-the same turn. Restart begins a new run with the current party. The results screen
-offers a rematch, progression after a win, or a return to Level Select after a loss
-or the final boss. The advanced playback controls still allow single-frame review.
+The game starts in `LevelSelect.unity`. Open that scene and press Play to test the
+whole flow, or open any level directly to work on it.
 
 | Menu option | Scene | Gameplay |
 | --- | --- | --- |
-| Tutorial | `Tutorial.unity` | Guided controls and class tips against one golem |
+| Tutorial | `Tutorial.unity` | Placeholder for teaching the controls |
 | Level 1 | `Main.unity` | Existing procedural map and arena combat |
 | Final Boss | `FinalBoss.unity` | Branching caves leading to the Boss Mage's room |
 
@@ -32,7 +26,8 @@ or drop through it into the lower cave. Both routes lead to the same boss
 room and each has a short dead-end passage. Use **Step** to line up and
 **Jump** to clear the spikes.
 
-Keep the return prefab and a single EventSystem in each level. For a new
+To build out a placeholder, open its scene and replace the Placeholder canvas with
+its gameplay setup. Keep the return prefab and a single EventSystem. For a new
 level, add its scene to Build Profiles and wire a button in `LevelSelect.unity`
 to the scene path.
 

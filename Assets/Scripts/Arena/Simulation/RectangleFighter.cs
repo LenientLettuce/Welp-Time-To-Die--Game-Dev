@@ -21,8 +21,7 @@ namespace WelpTimeToDie.RectanglePrototype
         internal float HoverFloor;
         internal int DetachedAt, ExplodedAt;
         internal Vector2 VisorPosition;
-        internal Vector2 VisorVelocity;
-        internal float VisorAngle;
+        internal float VisorSpeed;
         internal bool VisorFalling => DetachedAt > 0 && ExplodedAt == 0;
         internal bool Concealed => IsTurret && FirstSawPlayerAt < 0;
         internal bool IsTurretWreck => IsTurret && !IsAlive && !Concealed && DetachedAt == 0;

@@ -38,7 +38,6 @@ namespace WelpTimeToDie.Cameras
 
         private void LateUpdate()
         {
-            if (Time.timeScale == 0) return;
             if (!IsBrowsing && player != null)
                 UpdateFollowPosition();
             UpdateScenery();

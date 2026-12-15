@@ -94,7 +94,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 {
                     var position = turret.VisorPosition;
                     float age = time - turret.DetachedAt;
-                    Box(position.x, position.y, 4, 4, Color.white, turret.VisorAngle).sprite = pair.Value.HeadSprite;
+                    Box(position.x, position.y, 4, 4, Color.white, age * 21 * turret.Facing).sprite = pair.Value.HeadSprite;
                     for (int i = 0; i < 5; i++)
                         Particle(position + new Vector2(0.13f * Mathf.Sin(age + i), i * 0.17f),
                             0.16f, i % 2 == 0 ? Fire : SpellCore, 1 - i * 0.19f);
