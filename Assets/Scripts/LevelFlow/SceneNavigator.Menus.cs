@@ -251,14 +251,17 @@ namespace WelpTimeToDie.LevelFlow
         Button Option(RectTransform parent, string name, float x, float y, float width, UnityEngine.Events.UnityAction action, bool primary = false)
         {
             var rect = Node(name, parent, x, y, width, 46);
-            var image = Paint(rect, primary ? Ice : new Color32(42, 66, 88, 255));
+            bool footer = IsTitle && parent == canvasRoot;
+            var image = Paint(rect, footer ? new Color32(48, 37, 80, 255)
+                : primary ? Ice : new Color32(42, 66, 88, 255));
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             var colors = button.colors;
             colors.highlightedColor = colors.selectedColor = new Color(1.35f, 1.5f, 1.65f);
             colors.pressedColor = new Color(.7f, .8f, .9f);
             button.colors = colors;
-            Label(rect, name, 0, 21, primary ? Ink : Color.white);
+            Color labelColor = footer ? new Color32(220, 203, 255, 255) : primary ? Ink : Color.white;
+            Label(rect, name, 0, 21, labelColor);
             button.onClick.AddListener(action);
             return button;
         }

@@ -95,6 +95,13 @@ namespace WelpTimeToDie.LevelFlow
             var text = tab.GetComponentInChildren<TMP_Text>();
             text.enableAutoSizing = true;
             text.fontSizeMin = 14;
+            text.fontSizeMax = 20;
+            text.color = new Color32(245, 234, 255, 255);
+            var colors = tab.colors;
+            colors.normalColor = new Color32(77, 57, 124, 255);
+            colors.highlightedColor = colors.selectedColor = new Color32(108, 76, 166, 255);
+            colors.pressedColor = new Color32(59, 41, 99, 255);
+            tab.colors = colors;
             text.rectTransform.sizeDelta = new Vector2(176, 36);
             Bind(tab, label, select);
         }
