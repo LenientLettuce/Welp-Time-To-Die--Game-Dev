@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 namespace WelpTimeToDie.LevelFlow
 {
     [DisallowMultipleComponent]
-    public sealed class SceneNavigator : MonoBehaviour
+    public sealed partial class SceneNavigator : MonoBehaviour
     {
         private const string MenuScene = "Assets/Scenes/LevelSelect.unity";
         private const string TutorialScene = "Assets/Scenes/Tutorial.unity";
@@ -35,7 +35,8 @@ namespace WelpTimeToDie.LevelFlow
         [UnityEditor.InitializeOnLoadMethod]
         private static void SchedulePlayModeMenu()
         {
-            UnityEditor.EditorApplication.delayCall += SetPlayModeMenu;
+            // Batch Play Mode uses a temporary scene containing the Unity test runner.
+            if (!Application.isBatchMode) UnityEditor.EditorApplication.delayCall += SetPlayModeMenu;
         }
 
         private static void SetPlayModeMenu()
@@ -47,6 +48,8 @@ namespace WelpTimeToDie.LevelFlow
 
         private void Start()
         {
+            // GameSound.StartMusic();
+            SetupMenus();
             if (gameObject.scene.path != MenuScene)
             {
                 var levelButton = transform.Find("LevelSelectButton")?.GetComponent<Button>();
@@ -143,6 +146,7 @@ namespace WelpTimeToDie.LevelFlow
             button.gameObject.SetActive(true);
             button.GetComponentInChildren<TMP_Text>().text = label;
             button.onClick = new Button.ButtonClickedEvent();
+            // button.onClick.AddListener(() => GameSound.Play(GameSound.Cue.Click));
             button.onClick.AddListener(select);
         }
 
@@ -160,6 +164,7 @@ namespace WelpTimeToDie.LevelFlow
                 if (!choosingPlayers) ShowPlayerCount(scenePath);
                 return;
             }
+            CloseOverlay();
             transition = SceneManager.LoadSceneAsync(scenePath, LoadSceneMode.Single);
         }
     }

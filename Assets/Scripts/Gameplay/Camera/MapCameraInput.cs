@@ -24,6 +24,7 @@ namespace WelpTimeToDie.Cameras
 
         private void Update()
         {
+            if (Time.timeScale == 0) return;
             var mouse = Mouse.current;
             if (mouse == null) return;
             Vector2 pointer = mouse.position.ReadValue();
