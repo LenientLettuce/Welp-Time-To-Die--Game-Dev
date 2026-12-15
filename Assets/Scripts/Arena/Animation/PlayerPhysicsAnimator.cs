@@ -132,7 +132,7 @@ namespace WelpTimeToDie.RectanglePrototype
             transform.localScale = new Vector3(facing < 0 ? -absScaleX : absScaleX, currentScale.y, currentScale.z);
         }
 
-        public void Show(RectangleFighter fighter, int frame, bool preview, bool darkBackground = false)
+        public void Show(RectangleFighter fighter, int frame, bool preview, bool darkBackground = false, float breath = 0)
         {
             if (!EnsureRig()) return;
             PlaceAtFeet(new Vector2(fighter.X, fighter.Y), fighter.Facing);
@@ -154,7 +154,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             else if (frame > lastFrame) DetectEvents(fighter, frame);
             
-            SetTargets(fighter, frame);
+            SetTargets(fighter, frame, breath);
             
             if (discontinuity) SnapToTargets();
             else if (goblinRole != GoblinRole.None) Apply();
@@ -314,7 +314,7 @@ namespace WelpTimeToDie.RectanglePrototype
             hipVelocity -= 0.8f * strength;
         }
 
-        private void SetTargets(RectangleFighter fighter, int frame)
+        private void SetTargets(RectangleFighter fighter, int frame, float breath)
         {
             if (!fighter.IsAlive)
             {
@@ -333,6 +333,10 @@ namespace WelpTimeToDie.RectanglePrototype
                 return;
             }
             var pose = goblinRole == GoblinRole.None ? PoseFor(fighter) : GoblinPose(fighter, frame);
+            pose.USpine += 3 * breath;
+            pose.Head -= 2 * breath;
+            pose.UFArm += 5 * breath;
+            pose.UBArm -= 4 * breath;
             stiffness = pose.Stiffness;
             hipTarget = pose.Hip;
             equipmentTarget = pose.EquipmentAngle;

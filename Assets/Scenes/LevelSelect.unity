@@ -637,6 +637,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cacaf24ba3edf6e45a4213656b72e8e3, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WelpTimeToDie.LevelFlow.SceneNavigator
+  loreHero: {fileID: -8653719598885068355, guid: f98232bf662364f439ad5b789b9783ce, type: 3}
+  loreGoblin: {fileID: -8653719598885068355, guid: c4bccea1149d5b34391216072ee03348, type: 3}
+  loreGolem: {fileID: -8653719598885068355, guid: 51520824ed5a7434caa7d7d9121598e9, type: 3}
+  loreTrap: {fileID: 4074602337629882856, guid: 7a74ca2d8e825164fb4a3e2fd5efe6b1, type: 3}
+  loreBoss: {fileID: 442807351097072464, guid: 0a4702194d4ea354fa0d4de3027c3f3f, type: 3}
 --- !u!224 &1095968727
 RectTransform:
   m_ObjectHideFlags: 0

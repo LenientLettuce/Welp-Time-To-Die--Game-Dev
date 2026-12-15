@@ -9,7 +9,7 @@ namespace WelpTimeToDie.LevelFlow
 {
     public sealed partial class SceneNavigator
     {
-        enum Page { Closed, Pause, Audio, Credits, Licenses, Controls, Quit }
+        enum Page { Closed, Lore, Pause, Audio, Credits, Licenses, Controls, Quit }
         Page page;
         RectangleArena arena;
         RectTransform canvasRoot, overlay;
@@ -41,10 +41,11 @@ namespace WelpTimeToDie.LevelFlow
             canvasRoot.gameObject.AddComponent<GraphicRaycaster>();
             if (IsTitle)
             {
-                Option(canvasRoot, "Credits", -243, -262, 148, () => Open(Page.Credits));
-                Option(canvasRoot, "Controls", -81, -262, 148, () => Open(Page.Controls));
-                Option(canvasRoot, "Audio", 81, -262, 148, () => Open(Page.Audio));
-                Option(canvasRoot, "Quit", 243, -262, 148, () => Open(Page.Quit));
+                Option(canvasRoot, "Lore", -324, -262, 148, () => Open(Page.Lore));
+                Option(canvasRoot, "Credits", -162, -262, 148, () => Open(Page.Credits));
+                Option(canvasRoot, "Controls", 0, -262, 148, () => Open(Page.Controls));
+                Option(canvasRoot, "Audio", 162, -262, 148, () => Open(Page.Audio));
+                Option(canvasRoot, "Quit", 324, -262, 148, () => Open(Page.Quit));
             }
             else
             {
@@ -139,6 +140,11 @@ namespace WelpTimeToDie.LevelFlow
             overlay.anchorMin = Vector2.zero;
             overlay.anchorMax = Vector2.one;
             Paint(overlay, new Color32(19, 15, 40, 232));
+            if (next == Page.Lore)
+            {
+                OpenBook();
+                return;
+            }
             var card = Node("Menu card", overlay, 0, 0, 660, 544);
             Paint(card, Plum);
             Paint(Node("Accent", card, 0, 270, 660, 4), new Color32(189, 148, 255, 255));

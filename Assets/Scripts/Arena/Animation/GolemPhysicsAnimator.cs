@@ -105,7 +105,7 @@ namespace WelpTimeToDie.RectanglePrototype
             return minimum;
         }
 
-        public void Show(RectangleFighter fighter, int frame, bool preview)
+        public void Show(RectangleFighter fighter, int frame, bool preview, float breath = 0)
         {
             if (!EnsureRig()) return;
             PlaceAtFeet(new Vector2(fighter.X, fighter.Y), fighter.Facing);
@@ -118,7 +118,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 wasAlive = fighter.IsAlive;
             }
             else if (frame > lastFrame) DetectEvents(fighter, frame);
-            SetTargets(fighter);
+            SetTargets(fighter, breath);
             if (discontinuity) SnapToTargets();
             wasAlive = fighter.IsAlive;
             lastFrame = frame;
@@ -205,7 +205,7 @@ namespace WelpTimeToDie.RectanglePrototype
             hipVelocity -= 0.8f * strength;
         }
 
-        private void SetTargets(RectangleFighter fighter)
+        private void SetTargets(RectangleFighter fighter, float breath)
         {
             if (!fighter.IsAlive)
             {
@@ -218,6 +218,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 return;
             }
             var pose = PoseFor(fighter);
+            pose.Spine += 3 * breath;
+            pose.Front += 6 * breath;
+            pose.Back -= 4 * breath;
             stiffness = pose.Stiffness;
             hipTarget = pose.Hip;
             SetTarget(GolemBone.Spine, -pose.Spine * Mathf.Deg2Rad);

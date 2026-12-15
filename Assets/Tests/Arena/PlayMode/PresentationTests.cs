@@ -11,6 +11,33 @@ namespace WelpTimeToDie.Tests
     public sealed class PresentationTests
     {
         [UnityTest]
+        public IEnumerator LorePagesShowOneAnimatedPortraitAndCloseCleanly()
+        {
+            yield return SceneManager.LoadSceneAsync("LevelSelect");
+            yield return null;
+            void Press(string name) => GameObject.Find(name).GetComponent<Button>().onClick.Invoke();
+            Press("Game menus/Lore");
+            Assert.IsNotNull(GameObject.Find("Passage"));
+            foreach (var name in new[] { "Enemies", "Golems", "Traps", "The Bad Wizard",
+                "Playable Characters", "The Wizard", "The Rogue" })
+            {
+                Press(name);
+                yield return null;
+                Assert.AreEqual(1, Object.FindObjectsByType<LorePortrait>(FindObjectsSortMode.None).Length, name);
+                var camera = GameObject.Find("Lore portrait camera").GetComponent<Camera>();
+                Assert.IsNotNull(camera.targetTexture);
+                Assert.Greater(camera.transform.position.x, 900, name);
+                Assert.Greater(camera.orthographicSize, .01f, name);
+                Assert.AreEqual(0, Time.timeScale);
+            }
+            Press("The Story");
+            yield return null;
+            Assert.IsNull(GameObject.Find("Lore portrait camera"));
+            Press("Close book");
+            Assert.AreEqual(1, Time.timeScale);
+        }
+
+        [UnityTest]
         public IEnumerator AudioControlsCarryOverFromTitleToPause()
         {
             const string card = "Game menus/Menu overlay/Menu card/";
