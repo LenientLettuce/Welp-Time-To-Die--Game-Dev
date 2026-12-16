@@ -12,6 +12,7 @@ namespace WelpTimeToDie.RectanglePrototype
         private const float PlaybackRate = 15f;
         private const float StartHold = 0.10f, ImpactHold = 0.08f, EndHold = 0.45f;
         private readonly Material material;
+        private readonly Material classPreviewMaterial;
         private readonly GhostFighter player;
         private readonly GhostFighter[] enemies;
         private int firstImpact;
@@ -20,10 +21,16 @@ namespace WelpTimeToDie.RectanglePrototype
         public RectangleGhostPreview(PlayerPhysicsAnimator playerRig, SpriteRenderer playerBody,
             RectangleStage stage, int fighterCount)
         {
-            var shader = Resources.Load<Shader>("CombatGhost") ?? Shader.Find("Sprites/Default");
+            var ghostShader = Resources.Load<Shader>("CombatGhost");
+            var shader = ghostShader ?? Shader.Find("Sprites/Default");
             material = shader != null ? new Material(shader) { hideFlags = HideFlags.DontSave } : null;
+            if (ghostShader != null)
+            {
+                classPreviewMaterial = new Material(ghostShader) { hideFlags = HideFlags.DontSave };
+                classPreviewMaterial.SetFloat("_DetailFloor", 0.55f);
+            }
             player = new GhostFighter("Player", playerRig != null ? playerRig.transform : playerBody.transform,
-                playerRig != null, material, new Color(0.47f, 0.91f, 1f), showPath: true);
+                playerRig != null, material, classPreviewMaterial, new Color(0.47f, 0.91f, 1f), showPath: true);
             enemies = new GhostFighter[fighterCount - 1];
             for (int i = 0; i < enemies.Length; i++)
             {
@@ -31,7 +38,8 @@ namespace WelpTimeToDie.RectanglePrototype
                 var source = rig != null ? rig.transform : stage.EnemyBody(i + 1)?.transform;
                 if (source == null) continue;
                 Color tint = i == 0 ? new Color(1f, 0.75f, 0.46f) : new Color(0.86f, 0.68f, 1f);
-                enemies[i] = new GhostFighter($"Enemy {i + 1}", source, rig != null, material, tint, showPath: false);
+                enemies[i] = new GhostFighter($"Enemy {i + 1}", source, rig != null, material,
+                    classPreviewMaterial, tint, showPath: false);
             }
         }
 
@@ -115,7 +123,7 @@ namespace WelpTimeToDie.RectanglePrototype
             bool playerHit = index > 0 && frame.Player.HurtFlash == 4;
             bool contact = playerHit;
             for (int i = 1; i < frame.Fighters.Count; i++) contact |= index > 0 && frame.Fighters[i].HurtFlash == 4;
-            bool playerCue = player.Draw(index, next, blend, alpha, frame.IsFinal, !contact);
+            bool playerCue = player.Draw(index, next, blend, alpha, !contact);
             for (int i = 0; i < enemies.Length; i++)
             {
                 if (i + 1 >= frame.Fighters.Count)
@@ -125,7 +133,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
                 var fighter = frame.DisplayFighter(i + 1);
                 bool close = Mathf.Abs(frame.Player.X - fighter.X) < 2.4f && Mathf.Abs(frame.Player.Y - fighter.Y) < 1.6f;
-                enemies[i]?.Draw(index, next, blend, alpha, frame.IsFinal, !contact && (!close || !playerCue));
+                enemies[i]?.Draw(index, next, blend, alpha, !contact && (!close || !playerCue));
             }
             return frame;
         }
@@ -150,10 +158,14 @@ namespace WelpTimeToDie.RectanglePrototype
             player.Dispose();
             foreach (var enemy in enemies) enemy?.Dispose();
             if (material != null) UnityEngine.Object.Destroy(material);
+            if (classPreviewMaterial != null) UnityEngine.Object.Destroy(classPreviewMaterial);
         }
 
         private sealed class GhostFighter
         {
+            private const float OverlappingPlayerOpacity = 0.22f;
+            private const float MovingPlayerOpacity = 0.90f;
+            private const float EnemyOpacity = 0.90f;
             private readonly Transform[] source;
             private readonly bool rigged;
             private readonly Color tint;
@@ -166,7 +178,8 @@ namespace WelpTimeToDie.RectanglePrototype
             private bool backdropActive;
             private int firstSample, lastSample;
 
-            public GhostFighter(string name, Transform live, bool rigged, Material material, Color tint, bool showPath)
+            public GhostFighter(string name, Transform live, bool rigged, Material material,
+                Material classPreviewMaterial, Color tint, bool showPath)
             {
                 source = live.GetComponentsInChildren<Transform>(true);
                 this.rigged = rigged;
@@ -174,7 +187,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 samples = new LocalPose[(RectangleCombat.PreviewFrames + 1) * source.Length];
                 liveSprites = live.GetComponentsInChildren<SpriteRenderer>(true);
                 liveAlpha = new float[liveSprites.Length];
-                motion = new GhostPose(name + " preview", source, material, 9);
+                motion = new GhostPose(name + " preview", source, material, classPreviewMaterial);
                 if (showPath)
                 {
                     path = CreateLine(name + " preview path", material, 8, 0.055f);
@@ -234,27 +247,45 @@ namespace WelpTimeToDie.RectanglePrototype
                 destination.SetPosition(3, end + Vector3.left * radius);
             }
 
-            public bool Draw(int sample, int next, float blend, float alpha, bool darkBackground, bool showActionCue)
+            public bool Draw(int sample, int next, float blend, float alpha, bool showActionCue)
             {
                 var fighter = fighters[sample];
                 var following = fighters[next];
-                float opacity = fighter.IsPlayer ? 0.90f : 0.82f;
-                DimBackdrop(alpha);
-                float flash = Mathf.Lerp(fighter.HurtFlash, following.HurtFlash, blend);
-                Color actionTint = fighter.IsPlayer ? PlayerPhysicsAnimator.ClassTint(fighter.Class, darkBackground) : tint;
-                Color color = Color.Lerp(actionTint, Color.white, flash * 0.09f);
                 float motionBlend = following.BlinkFrame > fighter.BlinkFrame ? 0 : blend;
+                float opacity = EnemyOpacity;
+                if (fighter.IsPlayer)
+                {
+                    RestoreBackdrop();
+                    // Keep the live class color readable where the forecast overlaps its starting pose.
+                    Vector3 position = Vector3.Lerp(Feet(fighter), Feet(following), motionBlend);
+                    float separation = Vector3.Distance(position, Feet(fighters[firstSample]));
+                    opacity = Mathf.Lerp(OverlappingPlayerOpacity, MovingPlayerOpacity,
+                        Mathf.InverseLerp(0.1f, 0.85f, separation));
+                }
+                else DimBackdrop(alpha);
+
+                Color previewTint = fighter.IsPlayer ? PreviewClassTint(fighter.Class) : tint;
+                float flash = Mathf.Lerp(fighter.HurtFlash, following.HurtFlash, blend);
+                Color color = Color.Lerp(previewTint, Color.white, flash * 0.09f);
+                motion.SetClassStyle(fighter.IsRoguePlayer || fighter.IsWizardPlayer);
                 motion.Draw(samples, sample, next, firstSample, lastSample, motionBlend, WithAlpha(color, opacity * alpha));
                 if (path != null)
                 {
-                    path.startColor = WithAlpha(actionTint, 0.25f);
-                    path.endColor = WithAlpha(actionTint, 0.45f);
-                    destination.startColor = destination.endColor = WithAlpha(actionTint, 0.90f);
+                    path.startColor = WithAlpha(previewTint, 0.25f);
+                    path.endColor = WithAlpha(previewTint, 0.45f);
+                    destination.startColor = destination.endColor = WithAlpha(previewTint, 0.90f);
                 }
                 cue.enabled = false;
-                if (showActionCue) DrawCue(fighter, following, blend, alpha, actionTint);
+                if (showActionCue) DrawCue(fighter, following, blend, alpha, previewTint);
                 return cue.enabled;
             }
+
+            private static Color PreviewClassTint(FighterClass fighterClass) => fighterClass switch
+            {
+                FighterClass.Wizard => new Color32(223, 247, 149, 255),
+                FighterClass.Rogue => new Color32(137, 245, 208, 255),
+                _ => new Color32(180, 192, 255, 255)
+            };
 
             private void DrawCue(RectangleFighter fighter, RectangleFighter following, float blend, float alpha, Color tint)
             {
@@ -362,6 +393,11 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (cue != null) cue.enabled = false;
                 if (path != null) path.enabled = false;
                 if (destination != null) destination.enabled = false;
+                RestoreBackdrop();
+            }
+
+            private void RestoreBackdrop()
+            {
                 if (!backdropActive) return;
                 for (int i = 0; i < liveSprites.Length; i++)
                 {
@@ -403,14 +439,23 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private sealed class GhostPose
         {
+            private const int PreviewSortingOrder = 9;
+            private const int ForegroundSortingOrder = 11;
             private readonly Transform[] nodes;
             private readonly SpriteRenderer[] sprites;
             private readonly GameObject root;
-            public Transform Root => root.transform;
-            public int SortingLayer { get; }
+            private readonly SortingGroup sortingGroup;
+            private readonly Material material;
+            private readonly Material classPreviewMaterial;
+            private bool usesClassStyle;
 
-            public GhostPose(string name, Transform[] source, Material material, int order)
+            public Transform Root => root.transform;
+            public int SortingLayer => sortingGroup.sortingLayerID;
+
+            public GhostPose(string name, Transform[] source, Material material, Material classPreviewMaterial)
             {
+                this.material = material;
+                this.classPreviewMaterial = classPreviewMaterial;
                 root = new GameObject(name) { hideFlags = HideFlags.DontSave };
                 root.SetActive(false);
                 root.transform.SetParent(source[0].parent, false);
@@ -426,13 +471,13 @@ namespace WelpTimeToDie.RectanglePrototype
                 }
 
                 root.layer = source[0].gameObject.layer;
-                var group = root.AddComponent<SortingGroup>();
-                group.sortingOrder = order;
+                sortingGroup = root.AddComponent<SortingGroup>();
+                sortingGroup.sortingOrder = PreviewSortingOrder;
                 var parts = new List<SpriteRenderer>();
                 for (int i = 0; i < source.Length; i++)
                 {
                     if (!source[i].TryGetComponent(out SpriteRenderer live)) continue;
-                    if (parts.Count == 0) group.sortingLayerID = live.sortingLayerID;
+                    if (parts.Count == 0) sortingGroup.sortingLayerID = live.sortingLayerID;
                     var sprite = nodes[i].gameObject.AddComponent<SpriteRenderer>();
                     sprite.sprite = live.sprite;
                     sprite.sharedMaterial = material != null ? material : live.sharedMaterial;
@@ -449,7 +494,18 @@ namespace WelpTimeToDie.RectanglePrototype
                     ghostSkin.SetBoneTransforms(bones);
                 }
                 sprites = parts.ToArray();
-                SortingLayer = group.sortingLayerID;
+            }
+
+            public void SetClassStyle(bool useClassStyle)
+            {
+                if (usesClassStyle == useClassStyle) return;
+
+                usesClassStyle = useClassStyle;
+                sortingGroup.sortingOrder = useClassStyle ? ForegroundSortingOrder : PreviewSortingOrder;
+                if (classPreviewMaterial == null) return;
+
+                foreach (var sprite in sprites)
+                    if (sprite != null) sprite.sharedMaterial = useClassStyle ? classPreviewMaterial : material;
             }
 
             public void Draw(LocalPose[] samples, int sample, int next, int first, int last, float blend, Color tint)

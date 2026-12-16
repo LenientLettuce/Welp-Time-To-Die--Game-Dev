@@ -132,7 +132,7 @@ namespace WelpTimeToDie.RectanglePrototype
             transform.localScale = new Vector3(facing < 0 ? -absScaleX : absScaleX, currentScale.y, currentScale.z);
         }
 
-        public void Show(RectangleFighter fighter, int frame, bool preview, bool darkBackground = false, float breath = 0)
+        public void Show(RectangleFighter fighter, int frame, bool preview, float breath = 0)
         {
             if (!EnsureRig()) return;
             PlaceAtFeet(new Vector2(fighter.X, fighter.Y), fighter.Facing);
@@ -165,7 +165,7 @@ namespace WelpTimeToDie.RectanglePrototype
             if (fighter.IsPlayer)
             {
                 ApplyClassMaterial();
-                tint = ClassTint(fighter.Class, darkBackground);
+                tint = ClassTint(fighter.Class);
                 if (!fighter.IsAlive) tint = Color.Lerp(tint, DeadTint, 0.65f);
                 else if (fighter.HurtFlash > 0) tint = Color.Lerp(tint, Color.white, 0.55f);
                 else if (fighter.IsHidden) tint = Color.Lerp(tint, HiddenTint, 0.6f);
@@ -182,11 +182,11 @@ namespace WelpTimeToDie.RectanglePrototype
             if (goblinWeapon != null) goblinWeapon.gameObject.SetActive(fighter.HasWeapon(frame));
         }
 
-        internal static Color ClassTint(FighterClass fighterClass, bool darkBackground) => fighterClass switch
+        internal static Color ClassTint(FighterClass fighterClass) => fighterClass switch
         {
-            FighterClass.Wizard => darkBackground ? new Color32(218, 165, 255, 255) : new Color32(66, 10, 121, 255),
-            FighterClass.Rogue => darkBackground ? new Color32(255, 125, 128, 255) : new Color32(155, 6, 31, 255),
-            _ => darkBackground ? BarbarianTint : new Color32(137, 71, 0, 255)
+            FighterClass.Wizard => new Color32(218, 165, 255, 255),
+            FighterClass.Rogue => new Color32(255, 125, 128, 255),
+            _ => BarbarianTint
         };
 
         private void ApplyClassMaterial()

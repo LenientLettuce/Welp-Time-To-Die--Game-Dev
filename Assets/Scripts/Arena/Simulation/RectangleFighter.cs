@@ -1,5 +1,4 @@
 using System;
-
 using UnityEngine;
 
 namespace WelpTimeToDie.RectanglePrototype
@@ -74,6 +73,7 @@ namespace WelpTimeToDie.RectanglePrototype
         internal CombatMove MoveCue;
         public int Elapsed;
         public int BlockFrames = RectangleCombat.DefaultBlockFrames;
+        internal int WaitFrames { get; set; } = RectangleCombat.MinWaitFrames;
         public int HitTargets;
         public Rect RockSpike;
         public int RockSpikeUntil;

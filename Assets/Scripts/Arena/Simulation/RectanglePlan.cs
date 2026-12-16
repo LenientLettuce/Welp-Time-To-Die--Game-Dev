@@ -5,7 +5,14 @@ namespace WelpTimeToDie.RectanglePrototype
 {
     public sealed class RectanglePlan
     {
-        public readonly List<RectangleCombat> Frames = new List<RectangleCombat>();
+        private readonly List<RectangleCombat> frames = new List<RectangleCombat>();
+
+        public RectanglePlan()
+        {
+            Frames = frames.AsReadOnly();
+        }
+
+        public IReadOnlyList<RectangleCombat> Frames { get; }
         public float PartnerDamage { get; private set; }
         public string Summary { get; private set; }
         public string MoveName { get; private set; }
@@ -17,12 +24,16 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             public readonly int FighterIndex;
             public readonly CombatMove Move;
-            private readonly float aimX, aimY, power;
+            private readonly float aimX;
+            private readonly float aimY;
+            private readonly float power;
             private readonly int blockFrames;
+            private readonly int waitFrames;
             private readonly IReadOnlyDictionary<int, int> targets;
 
             public Order(int fighterIndex, CombatMove move, float aimX, float aimY, float power = 1,
-                int blockFrames = RectangleCombat.DefaultBlockFrames, IReadOnlyDictionary<int, int> targets = null)
+                int blockFrames = RectangleCombat.DefaultBlockFrames, IReadOnlyDictionary<int, int> targets = null,
+                int waitFrames = RectangleCombat.MinWaitFrames)
             {
                 FighterIndex = fighterIndex;
                 Move = move;
@@ -31,10 +42,11 @@ namespace WelpTimeToDie.RectanglePrototype
                 this.power = power;
                 this.blockFrames = blockFrames;
                 this.targets = targets == null ? null : new Dictionary<int, int>(targets);
+                this.waitFrames = waitFrames;
             }
 
             public bool Start(RectangleCombat world) => Move == CombatMove.None ||
-                world.Start(FighterIndex, Move, aimX, aimY, power, blockFrames, targets);
+                world.Start(FighterIndex, Move, aimX, aimY, power, blockFrames, targets, waitFrames);
         }
 
         public static RectanglePlan Create(RectangleCombat live, CombatMove move, float direction, float strength = 1)
@@ -55,15 +67,15 @@ namespace WelpTimeToDie.RectanglePrototype
         }
 
         public static RectanglePlan Create(RectangleCombat live, CombatMove move, float aimX, float aimY, float strength,
-            int blockFrames = RectangleCombat.DefaultBlockFrames)
-            => Create(live, move, aimX, aimY, strength, blockFrames, null);
+            int blockFrames = RectangleCombat.DefaultBlockFrames, int waitFrames = RectangleCombat.MinWaitFrames)
+            => Create(live, move, aimX, aimY, strength, blockFrames, null, waitFrames);
 
         public static RectanglePlan Create(RectangleCombat live, CombatMove move, float aimX, float aimY, float strength,
-            int blockFrames, IReadOnlyDictionary<int, int> spellTargets)
+            int blockFrames, IReadOnlyDictionary<int, int> spellTargets, int waitFrames = RectangleCombat.MinWaitFrames)
         {
             if (move == CombatMove.None && live.Player.IsReady) return null;
             var order = new Order(live.ActiveIndex, live.Player.IsReady ? move : CombatMove.None,
-                aimX, aimY, strength, blockFrames, spellTargets);
+                aimX, aimY, strength, blockFrames, spellTargets, waitFrames);
             return Create(live, order);
         }
 
@@ -85,7 +97,7 @@ namespace WelpTimeToDie.RectanglePrototype
             {
                 simulation.Step();
                 simulation.PlanEnemies();
-                plan.Frames.Add(simulation.Copy());
+                plan.frames.Add(simulation.Copy());
                 if (simulation.Finished) break;
                 if (resolveRound ? simulation.AllPlayersReady : simulation.Player.IsReady || !simulation.Player.IsAlive)
                     break;

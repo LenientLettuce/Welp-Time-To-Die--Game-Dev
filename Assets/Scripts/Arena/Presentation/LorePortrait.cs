@@ -80,7 +80,7 @@ namespace WelpTimeToDie.RectanglePrototype
             int frame = (int)(clock * 30);
             if (hero != null)
             {
-                hero.Show(fighter, frame, false, true, breath);
+                hero.Show(fighter, frame, false, breath);
                 hero.Simulate(dt);
             }
             if (golem != null)

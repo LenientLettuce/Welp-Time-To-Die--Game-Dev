@@ -245,16 +245,5 @@ namespace WelpTimeToDie.Tests
             Check(CombatMove.Special, "bossrage");
             Assert.IsNull(bank.Action(actor, CombatMove.None));
         }
-
-        [Test]
-        public void DungeonPaletteBrightensEveryClass()
-        {
-            foreach (FighterClass hero in System.Enum.GetValues(typeof(FighterClass)))
-            {
-                var light = PlayerPhysicsAnimator.ClassTint(hero, true);
-                var dark = PlayerPhysicsAnimator.ClassTint(hero, false);
-                Assert.Greater(light.grayscale, dark.grayscale + 0.3f);
-            }
-        }
     }
 }

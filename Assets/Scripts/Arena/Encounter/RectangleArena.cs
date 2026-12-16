@@ -149,6 +149,7 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.AimLeft.onClick.AddListener(() => Aim(-1));
             hud.AimRight.onClick.AddListener(() => Aim(1));
             hud.Dial.AimChanged += SetMovementAim;
+            hud.WaitDuration.onValueChanged.AddListener(SetWaitDuration);
             hud.BlockDuration.onValueChanged.AddListener(_ => RefreshPrediction());
             hud.ShieldDuration.onValueChanged.AddListener(_ => RefreshPrediction());
             hud.PushStrength.onValueChanged.AddListener(_ => RefreshPrediction());
@@ -302,8 +303,15 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             if (playing || world == null || world.Finished || action.Move == move) return;
 
-
             action.Select(move);
+            RefreshPrediction();
+        }
+
+        private void SetWaitDuration(float frames)
+        {
+            if (!Choosing || action.Move != CombatMove.Wait) return;
+
+            action.SetWaitFrames((int)frames);
             RefreshPrediction();
         }
 

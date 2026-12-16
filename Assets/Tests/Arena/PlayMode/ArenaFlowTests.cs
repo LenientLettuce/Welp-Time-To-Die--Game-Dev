@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 using WelpTimeToDie.RectanglePrototype;
 
 namespace WelpTimeToDie.Tests
@@ -310,6 +311,65 @@ namespace WelpTimeToDie.Tests
         }
 
         [UnityTest]
+        public IEnumerator WaitStaysBelowOtherMovesAndUsesTheSelectedDurationForEveryClass()
+        {
+            yield return SceneManager.LoadSceneAsync(MainScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            var wait = GameObject.Find("Wait").GetComponent<Button>();
+            var footer = wait.transform.parent.parent;
+
+            foreach (var character in new[] { FighterClass.Barbarian, FighterClass.Rogue, FighterClass.Wizard })
+            {
+                arena.SelectClass(character);
+                foreach (var fighter in arena.World.Fighters)
+                    if (!fighter.IsPlayer) fighter.Stun = 100;
+
+                wait.onClick.Invoke();
+                var slider = GameObject.Find("Wait duration slider").GetComponent<Slider>();
+                Assert.That(slider.wholeNumbers, Is.True);
+                Assert.That(slider.minValue, Is.EqualTo(1));
+                Assert.That(slider.maxValue, Is.EqualTo(12));
+                Assert.That(arena.CurrentPlan.Frames.Count, Is.EqualTo(1), character.ToString());
+
+                foreach (string row in new[] { "Attacks", "Movement and defense" })
+                    Assert.That(wait.transform.parent.localPosition.y, Is.LessThan(footer.Find(row).localPosition.y));
+
+                slider.value = 12;
+                Assert.That(wait.GetComponentInChildren<TMPro.TMP_Text>().text, Is.EqualTo("Wait  12f"));
+                Assert.That(arena.CurrentPlan.Frames.Count, Is.EqualTo(12), character.ToString());
+                arena.Commit();
+                for (int frame = 0; frame < 12; frame++) arena.StepFrame();
+                Assert.That(arena.World.Frame, Is.EqualTo(12));
+                Assert.That(arena.World.Player.IsReady, Is.True);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator EachCoopPlayerKeepsTheirOwnWaitDuration()
+        {
+            RectangleArena.TwoPlayers = true;
+            yield return SceneManager.LoadSceneAsync(MainScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            foreach (var fighter in arena.World.Fighters)
+                if (!fighter.IsPlayer) fighter.Stun = 100;
+
+            arena.Select(CombatMove.Wait);
+            var slider = GameObject.Find("Wait duration slider").GetComponent<Slider>();
+            slider.value = 12;
+            arena.Commit();
+            Assert.That(arena.World.ActiveIndex, Is.EqualTo(arena.World.PartnerIndex));
+
+            arena.Select(CombatMove.Wait);
+            Assert.That(slider.value, Is.EqualTo(1));
+            slider.value = 3;
+            var frames = arena.CurrentPlan.Frames;
+            Assert.That(frames.Count, Is.EqualTo(12));
+            Assert.That(frames[1].Player.Remaining, Is.EqualTo(1));
+            Assert.That(frames[2].Player.IsReady, Is.True);
+            Assert.That(frames[2].Fighters[0].Remaining, Is.EqualTo(9));
+        }
+
+        [UnityTest]
         public IEnumerator BothPlayersStartOnTheSameFrameAndKeepSeparateCooldowns()
         {
             RectangleArena.TwoPlayers = true;
@@ -389,6 +449,60 @@ namespace WelpTimeToDie.Tests
                 Assert.That(copy.CanTargetSpell(0, copy.PartnerIndex), Is.False);
             }
             Assert.That(RectanglePlan.Create(world, CombatMove.Punch, -1).PartnerDamage, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator RogueAndWizardForecastsDrawInFrontOfEnemyForecasts()
+        {
+            yield return SceneManager.LoadSceneAsync(MainScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            var stage = Object.FindFirstObjectByType<RectangleStage>();
+
+            foreach (var character in new[] { FighterClass.Rogue, FighterClass.Wizard, FighterClass.Barbarian })
+            {
+                arena.SelectClass(character);
+                arena.Select(CombatMove.Move);
+                stage.PreparePreview(arena.CurrentPlan);
+                stage.DrawPreview(arena.CurrentPlan, 0.4f);
+
+                var player = GameObject.Find("Player preview").GetComponent<UnityEngine.Rendering.SortingGroup>();
+                var enemy = GameObject.Find("Enemy 1 preview").GetComponent<UnityEngine.Rendering.SortingGroup>();
+                if (character == FighterClass.Barbarian)
+                    Assert.That(player.sortingOrder, Is.EqualTo(enemy.sortingOrder));
+                else
+                    Assert.That(player.sortingOrder, Is.GreaterThan(enemy.sortingOrder), character.ToString());
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator StationaryForecastKeepsTheLiveFighterOpaqueInTheirClassColor()
+        {
+            yield return SceneManager.LoadSceneAsync(MainScene);
+            var arena = Object.FindFirstObjectByType<RectangleArena>();
+            var stage = Object.FindFirstObjectByType<RectangleStage>();
+            var rig = Object.FindFirstObjectByType<PlayerPhysicsAnimator>();
+            var liveSprite = rig.GetComponentInChildren<SpriteRenderer>();
+
+            var classColors = new[]
+            {
+                (FighterClass.Barbarian, new Color32(255, 204, 56, 255)),
+                (FighterClass.Rogue, new Color32(255, 125, 128, 255)),
+                (FighterClass.Wizard, new Color32(218, 165, 255, 255))
+            };
+            foreach (var (character, classColor) in classColors)
+            {
+                arena.SelectClass(character);
+                foreach (var fighter in arena.World.Fighters)
+                    if (!fighter.IsPlayer) fighter.Stun = 100;
+
+                arena.Select(CombatMove.Wait);
+                stage.PreparePreview(arena.CurrentPlan);
+                stage.DrawPreview(arena.CurrentPlan, 0.4f);
+
+                var ghostSprite = GameObject.Find("Player preview").GetComponentInChildren<SpriteRenderer>();
+                Assert.That((Color32)liveSprite.color, Is.EqualTo(classColor), character.ToString());
+                Assert.That(ghostSprite.color.a, Is.LessThan(0.30f), character.ToString());
+            }
         }
 
         [UnityTest]

@@ -13,6 +13,7 @@ namespace WelpTimeToDie.RectanglePrototype
         public float Direction { get; private set; } = 1;
         public int AssignedMissiles { get; private set; }
         public int RecommendedBlockFrames { get; private set; }
+        public int WaitFrames { get; private set; } = RectangleCombat.MinWaitFrames;
         public IReadOnlyDictionary<int, int> SpellTargets => spellTargets;
         public Vector2 MovementAim => movementAims[Move];
 
@@ -29,6 +30,7 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             Select(player.IsWizardPlayer ? CombatMove.MagicHit : CombatMove.Punch);
             Direction = 1;
+            WaitFrames = RectangleCombat.MinWaitFrames;
             movementAims[CombatMove.Dash] = Vector2.right * DefaultMovementPower;
             movementAims[CombatMove.DashKick] = Vector2.right * DefaultMovementPower;
             movementAims[CombatMove.Heavy] = Vector2.right * DefaultMovementPower;
@@ -51,6 +53,11 @@ namespace WelpTimeToDie.RectanglePrototype
             if (Direction == nextDirection) return false;
             Direction = nextDirection;
             return true;
+        }
+
+        public void SetWaitFrames(int frames)
+        {
+            WaitFrames = Mathf.Clamp(frames, RectangleCombat.MinWaitFrames, RectangleCombat.MaxWaitFrames);
         }
 
         public bool SetMovementAim(Vector2 aim)
@@ -108,6 +115,8 @@ namespace WelpTimeToDie.RectanglePrototype
         {
             int index = world.ActiveIndex;
             if (!world.Player.IsReady) return new RectanglePlan.Order(index, CombatMove.None, Direction, 0);
+            if (Move == CombatMove.Wait)
+                return new RectanglePlan.Order(index, Move, Direction, 0, waitFrames: WaitFrames);
             if (UsesMovementAim(world.Player))
             {
                 Vector2 aim = MovementAim;

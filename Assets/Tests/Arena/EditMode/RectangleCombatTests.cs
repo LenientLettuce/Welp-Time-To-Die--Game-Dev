@@ -432,7 +432,7 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
                     world.Player.Cooldowns[(int)move] = 1;
             }
             var wait = RectangleCombat.Spec(world.Player, CombatMove.Wait);
-            Assert.That(wait.Duration, Is.Zero);
+            Assert.That(wait.Duration, Is.EqualTo(1));
             Assert.That(wait.Recharge, Is.Zero);
             var plan = RectanglePlan.Create(world, CombatMove.Wait, 1);
             Assert.That(plan.Frames.Count, Is.EqualTo(1));
@@ -448,6 +448,29 @@ namespace WelpTimeToDie.RectanglePrototype.Tests
             }
             Assert.That(world.Player.X, Is.GreaterThan(dashEnd));
             Assert.That(world.Player.VelocityX, Is.InRange(0.1f, dashSpeed - 0.1f));
+        }
+
+        [TestCase(0, 1)]
+        [TestCase(1, 1)]
+        [TestCase(6, 6)]
+        [TestCase(12, 12)]
+        [TestCase(13, 12)]
+        public void WaitDurationMatchesBetweenForecastAndSimulation(int requestedFrames, int expectedFrames)
+        {
+            var world = RectangleCombat.CreateBasic(FighterClass.Wizard);
+            world.Fighters[1].Stun = 100;
+            var plan = RectanglePlan.Create(world, CombatMove.Wait, 1, 0, 1, waitFrames: requestedFrames);
+            Assert.That(plan.Frames.Count, Is.EqualTo(expectedFrames));
+
+            Assert.That(world.Start(0, CombatMove.Wait, 1, 0, waitFrames: requestedFrames), Is.True);
+            for (int elapsed = 0; elapsed < expectedFrames; elapsed++)
+            {
+                Assert.That(world.Player.Remaining, Is.EqualTo(expectedFrames - elapsed));
+                Advance(world, 1);
+                Assert.That(world.Player.Move, Is.EqualTo(plan.Frames[elapsed].Player.Move));
+            }
+            Assert.That(world.Player.IsReady, Is.True);
+            Assert.That(world.Player.Cooldowns[(int)CombatMove.Wait], Is.Zero);
         }
 
         [Test]

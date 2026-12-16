@@ -24,9 +24,11 @@ namespace WelpTimeToDie.RectanglePrototype
         public readonly TMP_Text MovementTitle, MovementReadout, BlockTitle, BlockReadout, ResultTitle, ResultDetails, MapInfo, FrameCount, Feedback, ShortcutHint;
         public readonly TMP_InputField Seed;
         public readonly Slider BlockDuration, ShieldDuration, PushStrength;
+        public readonly Slider WaitDuration;
         public readonly MovementAimDial Dial;
         public readonly Button AimLeft, AimRight, Go, Reset, GamePause, Rematch, ContinueLevel, Recommendation, Preview, Generate, Randomize, Recenter, Pause, StepFrame;
-        public readonly Dictionary<CombatMove, Button> Moves = new Dictionary<CombatMove, Button>();
+        private readonly Dictionary<CombatMove, Button> moveButtons = new Dictionary<CombatMove, Button>();
+        public IReadOnlyDictionary<CombatMove, Button> Moves => moveButtons;
 
         private readonly TMP_FontAsset font;
         private readonly RectTransform playersPanel, enemiesPanel, enemyList;
@@ -71,13 +73,22 @@ namespace WelpTimeToDie.RectanglePrototype
                 new Vector2(10, 0), new Vector2(80, 0)), "ENEMIES", 12, TextAlignmentOptions.MidlineLeft).color = Amber;
             enemyList = RowAt(enemiesPanel, "Enemy cards", new Vector2(78, 5), new Vector2(-5, -5), 5);
 
+            const float waitRowHeight = 34;
             Footer = PanelAt("Bottom HUD", Root, new Vector2(0.045f, 0), new Vector2(0.955f, 0),
-                new Vector2(16, 12), new Vector2(-16, 144));
-            BuildMoves(Strip(Footer, "Attacks", 93, 31), CombatMove.Punch, CombatMove.Uppercut, CombatMove.Kick,
+                new Vector2(16, 12), new Vector2(-16, 144 + waitRowHeight));
+            BuildMoves(Strip(Footer, "Attacks", 93 + waitRowHeight, 31), CombatMove.Punch, CombatMove.Uppercut, CombatMove.Kick,
                 CombatMove.DashKick, CombatMove.Sweep, CombatMove.Heavy,
                 CombatMove.Special, CombatMove.MagicHit, CombatMove.Charm, CombatMove.Stomp, CombatMove.Taunt);
-            BuildMoves(Strip(Footer, "Movement and defense", 59, 31), CombatMove.Move, CombatMove.Dash, CombatMove.Jump,
-                CombatMove.Backstep, CombatMove.Block, CombatMove.Wait, CombatMove.FlyUp, CombatMove.Hide, CombatMove.Dodge, CombatMove.MiniShield);
+            BuildMoves(Strip(Footer, "Movement and defense", 59 + waitRowHeight, 31), CombatMove.Move, CombatMove.Dash,
+                CombatMove.Jump, CombatMove.Backstep, CombatMove.Block, CombatMove.FlyUp, CombatMove.Hide,
+                CombatMove.Dodge, CombatMove.MiniShield);
+            var waitRow = Strip(Footer, "Wait controls", 59, 31);
+            moveButtons.Add(CombatMove.Wait, MakeButton(waitRow, "Wait", width: 145));
+            var waitSlider = Rect("Wait duration slider", waitRow);
+            Layout(waitSlider).preferredWidth = 210;
+            Image(waitSlider, Color.clear);
+            WaitDuration = MakeSlider(waitSlider, RectangleCombat.MinWaitFrames, RectangleCombat.MaxWaitFrames);
+            WaitDuration.gameObject.SetActive(false);
             var actions = Strip(Footer, "Actions", 25, 29);
             AimLeft = MakeButton(actions, "< Left", width: 70);
             AimRight = MakeButton(actions, "Right >", width: 70);
@@ -93,7 +104,7 @@ namespace WelpTimeToDie.RectanglePrototype
             ShortcutHint.color = MutedText;
             Layout(ShortcutHint.rectTransform).flexibleWidth = 1;
             Advanced = PanelAt("Advanced controls", Root, new Vector2(0.045f, 0), new Vector2(0.955f, 0),
-                new Vector2(16, 151), new Vector2(-16, 277));
+                new Vector2(16, 151 + waitRowHeight), new Vector2(-16, 277 + waitRowHeight));
             MapInfo = MakeText(At("Map information", Advanced, Vector2.zero, Vector2.right,
                 new Vector2(12, 89), new Vector2(-12, 117)), "", 15, TextAlignmentOptions.MidlineLeft);
             MakeText(At("Camera controls", Advanced, Vector2.zero, Vector2.right,
@@ -130,14 +141,10 @@ namespace WelpTimeToDie.RectanglePrototype
             BlockTitle = MakeText(At("Block settings title", block, Vector2.up, Vector2.one,
                 new Vector2(8, -26), new Vector2(-8, -5)), "", 15);
             BlockTitle.color = Cyan;
-            BlockDuration = MakeSlider(block);
-            ShieldDuration = MakeSlider(block);
-            ShieldDuration.name = "Shield lifetime slider";
-            ShieldDuration.maxValue = RectangleCombat.MaxMiniShieldFrames;
+            BlockDuration = MakeDefenseSlider(block, "Duration slider", 1, RectangleCombat.MaxBlockFrames);
+            ShieldDuration = MakeDefenseSlider(block, "Shield lifetime slider", 1, RectangleCombat.MaxMiniShieldFrames);
             ShieldDuration.SetValueWithoutNotify(RectangleCombat.MaxMiniShieldFrames);
-            PushStrength = MakeSlider(block);
-            PushStrength.minValue = 10;
-            PushStrength.maxValue = 100;
+            PushStrength = MakeDefenseSlider(block, "Push strength slider", 10, 100);
             BlockReadout = MakeText(At("Block frames", block, Vector2.zero, Vector2.right,
                 new Vector2(8, 35), new Vector2(-8, 58)), "", 14);
             Recommendation = MakeButton(Strip(block, "Recommended duration", 6, 27), "");
@@ -279,7 +286,7 @@ namespace WelpTimeToDie.RectanglePrototype
             }
             if (!classOnly)
             {
-                steps.Add((Moves[CombatMove.Wait], "Wait lets time pass without attacking. Use it when an enemy is out of reach or a move is recharging.", CombatMove.Wait));
+                steps.Add((Moves[CombatMove.Wait], "Use the Wait slider to pass 1–12 frames while an enemy is out of reach or a move is recharging.", CombatMove.Wait));
                 steps.Add((Preview, "Check Preview before you commit. Melee swings and fireball blasts can hurt your teammate, too.", CombatMove.Move));
                 steps.Add((Go, coOp
                     ? "P1 locks a move with S. P2 confirms with K. Both moves resolve together. A survivor keeps playing solo."
@@ -395,7 +402,7 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private void BuildMoves(RectTransform row, params CombatMove[] moves)
         {
-            foreach (var move in moves) Moves.Add(move, MakeButton(row, move.ToString()));
+            foreach (var move in moves) moveButtons.Add(move, MakeButton(row, move.ToString()));
         }
 
         private RectTransform Strip(RectTransform parent, string name, float bottom, float height)
@@ -542,12 +549,17 @@ namespace WelpTimeToDie.RectanglePrototype
             return input;
         }
 
-        private static Slider MakeSlider(RectTransform parent)
+        private static Slider MakeDefenseSlider(RectTransform parent, string name, int minValue, int maxValue)
         {
-            var rect = At("Duration slider", parent, Vector2.zero, Vector2.right, new Vector2(14, 63), new Vector2(-14, 89));
+            var rect = At(name, parent, Vector2.zero, Vector2.right, new Vector2(14, 63), new Vector2(-14, 89));
+            return MakeSlider(rect, minValue, maxValue);
+        }
+
+        private static Slider MakeSlider(RectTransform rect, int minValue, int maxValue)
+        {
             var slider = rect.gameObject.AddComponent<Slider>();
-            slider.minValue = 1;
-            slider.maxValue = RectangleCombat.MaxBlockFrames;
+            slider.minValue = minValue;
+            slider.maxValue = maxValue;
             slider.wholeNumbers = true;
             var track = At("Track", rect, new Vector2(0, 0.5f), new Vector2(1, 0.5f),
                 new Vector2(0, -3), new Vector2(0, 3));

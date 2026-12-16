@@ -11,18 +11,20 @@ namespace WelpTimeToDie.RectanglePrototype
 
         private string EnemyIntent(RectangleFighter enemy)
         {
+            if (!enemy.IsAlive) return "Defeated";
+            if (enemy.Charmed) return $"Charmed · {enemy.CharmedUntil - world.Frame}f";
+            if (enemy.TauntedUntil > world.Frame && enemy.TauntedBy >= 0 && world.Fighters[enemy.TauntedBy].IsAlive)
+                return $"Taunted by {world.Fighters[enemy.TauntedBy].Name} · {enemy.TauntedUntil - world.Frame}f";
+            if (enemy.Stun > 0) return $"Stunned · {enemy.Stun}f";
+            if (enemy.Move == CombatMove.None) return "Ready";
+
             var enemyMove = RectangleCombat.Spec(enemy, enemy.Move);
             int untilStrike = enemyMove.Startup - enemy.Elapsed;
-            return !enemy.IsAlive ? "Defeated" : enemy.Charmed ? $"Charmed · {enemy.CharmedUntil - world.Frame}f"
-                : enemy.TauntedUntil > world.Frame && enemy.TauntedBy >= 0 && world.Fighters[enemy.TauntedBy].IsAlive
-                    ? $"Taunted by {world.Fighters[enemy.TauntedBy].Name} · {enemy.TauntedUntil - world.Frame}f"
-                : enemy.Stun > 0 ? $"Stunned · {enemy.Stun}f"
-                : enemy.Move == CombatMove.None ? "Ready"
-                : untilStrike > 0 ? $"{enemyMove.Name} · hits in {untilStrike}f"
-                : enemyMove.Damage > 0 && enemy.Elapsed >= enemyMove.Startup + enemyMove.Active ? $"Recovering · {enemy.Remaining}f"
-                : $"{enemyMove.Name} · {enemy.Remaining}f left";
+            if (untilStrike > 0) return $"{enemyMove.Name} · hits in {untilStrike}f";
+            if (enemyMove.Damage > 0 && enemy.Elapsed >= enemyMove.Startup + enemyMove.Active)
+                return $"Recovering · {enemy.Remaining}f";
+            return $"{enemyMove.Name} · {enemy.Remaining}f left";
         }
-
 
         private string SpellHint()
         {
@@ -77,29 +79,9 @@ namespace WelpTimeToDie.RectanglePrototype
             hud.Go.interactable = playing ? paused : plan != null;
             ArenaHud.Label(hud.Pause, paused ? "Resume playback" : "Pause playback");
             hud.Pause.interactable = playing;
-            hud.Feedback.text = playing ? (paused ? "Playback paused" : "Resolving move")
-                : !world.Finished && world.Player.Stun > 0 ? $"{world.Player.Name} stunned for {world.Player.Stun}f. Press Continue."
-                : choosing && world.Player.Cooldowns[(int)action.Move] > 0
-                    ? $"{world.Player.Name} needs {world.Player.Cooldowns[(int)action.Move]}f to recharge. Choose another move."
-                : plan != null && plan.PartnerDamage > 0 ? plan.Summary
-                : choosing && action.TargetsEnemies && world.CanStart(world.ActiveIndex, action.Move)
-                    ? SpellHint()
-                : choosing && action.Move == CombatMove.MiniShield && plan == null ? "Aim at an open spot to place Mini Shield."
-                : choosing && action.Move == CombatMove.Hide && plan == null && !world.Player.IsHidden
-                    ? "Move out of enemy sight cones to Hide."
-                : choosing && plan == null ? "Choose an available move" : lockedOrder is { } first
-                    ? $"{world.Fighters[first.FighterIndex].Name} locked in {RectangleCombat.Spec(world.Fighters[first.FighterIndex], first.Move).Name}."
-                    : world.Player.IsHidden ? "Hidden" : Objective();
-            if (world.GateRecoveryUntil > world.Frame)
-                hud.Feedback.text = "The arena entrance restored some health.";
-            else if (world.GateNoticeUntil > world.Frame && world.GateLocked)
-                hud.Feedback.text = RectangleCombat.GateMessage;
-            else if (world.IsFinal && world.Fighters[world.BossIndex] is { Move: CombatMove.Summon } mage)
-            {
-                int remaining = RectangleCombat.Spec(mage, mage.Move).Startup - mage.Elapsed;
-                if (remaining > 0) hud.Feedback.text = $"Hit the mage to stop the summon!  {remaining}f";
-            }
+            hud.Feedback.text = ActionFeedback(choosing);
             hud.AimLeft.interactable = hud.AimRight.interactable = choosing && !action.TargetsEnemies && !IsArcanePush;
+            RenderWaitControls(choosing);
             RenderBlockControls(choosing);
             float facing = RenderMovementControls(choosing);
             hud.FrameCount.text = $"Frame {world.Frame} / {RectangleCombat.FramesPerSecond} Hz combat";
@@ -126,25 +108,77 @@ namespace WelpTimeToDie.RectanglePrototype
             if ((playing || plan == null) && preview.Visible) preview.Hide(stage, terrain);
         }
 
+        private string ActionFeedback(bool choosing)
+        {
+            if (world.GateRecoveryUntil > world.Frame) return "The arena entrance restored some health.";
+            if (world.GateNoticeUntil > world.Frame && world.GateLocked) return RectangleCombat.GateMessage;
+            if (world.IsFinal && world.Fighters[world.BossIndex] is { Move: CombatMove.Summon } mage)
+            {
+                int remaining = RectangleCombat.Spec(mage, mage.Move).Startup - mage.Elapsed;
+                if (remaining > 0) return $"Hit the mage to stop the summon!  {remaining}f";
+            }
+
+            if (playing) return paused ? "Playback paused" : "Resolving move";
+            var player = world.Player;
+            if (!world.Finished && player.Stun > 0) return $"{player.Name} stunned for {player.Stun}f. Press Continue.";
+            int recharge = player.Cooldowns[(int)action.Move];
+            if (choosing && recharge > 0)
+                return $"{player.Name} needs {recharge}f to recharge. Choose another move.";
+            if (plan != null && plan.PartnerDamage > 0) return plan.Summary;
+            if (choosing && action.TargetsEnemies && world.CanStart(world.ActiveIndex, action.Move)) return SpellHint();
+            if (choosing && plan == null)
+            {
+                if (action.Move == CombatMove.MiniShield) return "Aim at an open spot to place Mini Shield.";
+                if (action.Move == CombatMove.Hide && !player.IsHidden) return "Move out of enemy sight cones to Hide.";
+                return "Choose an available move";
+            }
+            if (lockedOrder is { } first)
+            {
+                var teammate = world.Fighters[first.FighterIndex];
+                return $"{teammate.Name} locked in {RectangleCombat.Spec(teammate, first.Move).Name}.";
+            }
+            return player.IsHidden ? "Hidden" : Objective();
+        }
+
         private void RenderMoveButtons(bool choosing)
         {
+            var player = world.Player;
             foreach (var pair in hud.Moves)
             {
-                var player = world.Player;
-                bool visible = RectangleCombat.HasClassMove(player, pair.Key);
-                pair.Value.gameObject.SetActive(visible);
-                var move = RectangleCombat.Spec(world.Player, pair.Key);
-                int recharge = world.Player.Cooldowns[(int)pair.Key];
-                int duration = pair.Key == CombatMove.Block && !world.Player.IsWizardPlayer
-                    ? (int)hud.BlockDuration.value : Mathf.Max(1, move.Duration);
-                string name = pair.Key == CombatMove.Wait ? "Wait" : move.Name;
-                string cost = pair.Key == CombatMove.MagicHit
-                    ? (action.AssignedMissiles > 0 ? $"{RectangleCombat.MissileCastFrames(action.AssignedMissiles)}f" : "7–13f")
-                    : $"{duration}f";
-                ArenaHud.Label(pair.Value, recharge > 0 ? $"{name}  {recharge}f CD" : $"{name}  {cost}");
-                pair.Value.interactable = choosing && world.CanStart(world.ActiveIndex, pair.Key);
-                ArenaHud.Selected(pair.Value, action.Move == pair.Key);
+                var move = pair.Key;
+                var button = pair.Value;
+                bool visible = RectangleCombat.HasClassMove(player, move);
+                button.gameObject.SetActive(visible);
+                if (!visible) continue;
+
+                ArenaHud.Label(button, MoveButtonLabel(player, move));
+                button.interactable = choosing && world.CanStart(world.ActiveIndex, move);
+                ArenaHud.Selected(button, action.Move == move);
             }
+        }
+
+        private string MoveButtonLabel(RectangleFighter player, CombatMove move)
+        {
+            var spec = RectangleCombat.Spec(player, move);
+            int recharge = player.Cooldowns[(int)move];
+            if (recharge > 0) return $"{spec.Name}  {recharge}f CD";
+
+            string duration = move switch
+            {
+                CombatMove.Wait => $"{action.WaitFrames}f",
+                CombatMove.Block when !player.IsWizardPlayer => $"{hud.BlockDuration.value:0}f",
+                CombatMove.MagicHit when action.AssignedMissiles == 0 => "7–13f",
+                CombatMove.MagicHit => $"{RectangleCombat.MissileCastFrames(action.AssignedMissiles)}f",
+                _ => $"{Mathf.Max(1, spec.Duration)}f"
+            };
+            return $"{spec.Name}  {duration}";
+        }
+
+        private void RenderWaitControls(bool choosing)
+        {
+            hud.WaitDuration.gameObject.SetActive(action.Move == CombatMove.Wait && !world.Finished);
+            hud.WaitDuration.interactable = choosing && world.CanStart(world.ActiveIndex, CombatMove.Wait);
+            hud.WaitDuration.SetValueWithoutNotify(action.WaitFrames);
         }
 
         private void RenderBlockControls(bool choosing)

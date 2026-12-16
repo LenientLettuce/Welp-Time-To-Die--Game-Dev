@@ -6,6 +6,9 @@ namespace WelpTimeToDie.RectanglePrototype
 {
     public sealed partial class RectangleCombat
     {
+        public const int MinWaitFrames = 1;
+        public const int MaxWaitFrames = 12;
+
         public static MoveSpec Spec(RectangleFighter fighter, CombatMove move)
         {
             if (fighter.IsBossMage) return MageSpec(fighter, move);
@@ -82,7 +85,9 @@ namespace WelpTimeToDie.RectanglePrototype
                 case CombatMove.MiniShield: return new MoveSpec("Mini Shield", 0, 2, 14);
                 case CombatMove.Stomp: return new MoveSpec("Stomp", 5, 14, 24, reach: 5, push: 14, launch: 2);
                 case CombatMove.Taunt: return new MoveSpec("Taunt", 3, 8, 36);
-                case CombatMove.Wait: return new MoveSpec("Hold", 0, fighter.IsPlayer ? 0 : 4);
+                case CombatMove.Wait: return fighter.IsPlayer
+                    ? new MoveSpec("Wait", 0, fighter.WaitFrames)
+                    : new MoveSpec("Hold", 0, 4);
                 default: return new MoveSpec("Ready", 0, 0);
             }
         }
@@ -141,7 +146,8 @@ namespace WelpTimeToDie.RectanglePrototype
         }
 
         public bool Start(int index, CombatMove move, float aimX, float aimY, float power = 1,
-            int blockFrames = DefaultBlockFrames, IReadOnlyDictionary<int, int> spellTargets = null)
+            int blockFrames = DefaultBlockFrames, IReadOnlyDictionary<int, int> spellTargets = null,
+            int waitFrames = MinWaitFrames)
         {
             if (!CanStart(index, move)) return false;
             var fighter = Fighters[index];
@@ -173,9 +179,14 @@ namespace WelpTimeToDie.RectanglePrototype
             fighter.SneakAttack = fighter.IsHidden && Spec(fighter, move).Damage > 0;
             if (fighter.SneakAttack) Reveal(fighter);
             if (move == CombatMove.Hide) fighter.IsHidden = true;
-            fighter.Move = move; fighter.Elapsed = 0; fighter.HitTargets = 0; fighter.ShieldHitTargets = 0;
+            fighter.Move = move;
+            fighter.Elapsed = 0;
+            fighter.HitTargets = 0;
+            fighter.ShieldHitTargets = 0;
             fighter.GoblinMoveTarget = null;
             fighter.Power = Clamp(power, MinMovementPower, 1);
+            if (fighter.IsPlayer && move == CombatMove.Wait)
+                fighter.WaitFrames = Math.Clamp(waitFrames, MinWaitFrames, MaxWaitFrames);
             if (fighter.IsPlayer && move == CombatMove.Block)
                 fighter.BlockFrames = Math.Clamp(blockFrames, 1, MaxBlockFrames);
             else

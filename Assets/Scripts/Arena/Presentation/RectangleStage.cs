@@ -280,7 +280,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 if (playerAnimator != null) playerAnimator.ResetRig();
                 if (partnerRig != null) partnerRig.ResetRig();
             }
-            Color playerColor = PlayerPhysicsAnimator.ClassTint(world.Player.Class, world.IsFinal);
+            Color playerColor = PlayerPhysicsAnimator.ClassTint(world.Player.Class);
             float playerBlend = next != null && next.Player.BlinkFrame > world.Player.BlinkFrame ? 0 : blend;
             
             // Draw Player or Physics Rig
@@ -290,7 +290,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 fighter.X = Mathf.Lerp(fighter.X, next?.Player.X ?? fighter.X, playerBlend);
                 fighter.Y = Mathf.Lerp(fighter.Y, next?.Player.Y ?? fighter.Y, playerBlend);
                 if (aimDirection != 0) fighter.Facing = aimDirection < 0 ? -1 : 1;
-                playerAnimator.Show(fighter, world.Frame, false, world.IsFinal);
+                playerAnimator.Show(fighter, world.Frame, false);
                 playerBody.enabled = false;
             }
             else 
@@ -313,7 +313,7 @@ namespace WelpTimeToDie.RectanglePrototype
                 float visualTop = fighter.Y + fighter.BodyHeight;
                 if (fighter.IsPlayer)
                 {
-                    if (partnerRig != null) partnerRig.Show(fighter, world.Frame, false, world.IsFinal);
+                    if (partnerRig != null) partnerRig.Show(fighter, world.Frame, false);
                 }
                 else if (fighter.IsBossMage)
                 {
